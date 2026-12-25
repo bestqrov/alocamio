@@ -1,0 +1,49 @@
+import { z } from 'zod';
+
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((v) => v === 'true' || v === '1');
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  /** Comma-separated list of allowed browser origins. */
+  CORS_ORIGINS: z
+    .string()
+    .default('http://localhost:3000')
+    .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean)),
+  /** Secure cookies; defaults to true outside development/test. */
+  COOKIE_SECURE: bool.optional(),
+  /** Number of reverse-proxy hops to trust for client IPs (Coolify/Traefik = 1). */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  ENABLE_SWAGGER: bool.optional(),
+  /** Requests per minute per IP on sign-in/sign-up routes. */
+  AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
+});
+
+export type Env = Omit<z.output<typeof envSchema>, 'COOKIE_SECURE' | 'ENABLE_SWAGGER'> & {
+  COOKIE_SECURE: boolean;
+  ENABLE_SWAGGER: boolean;
+};
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const parsed = envSchema.safeParse(source);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Invalid environment configuration:\n${issues}`);
+  }
+  const e = parsed.data;
+  const isDevLike = e.NODE_ENV !== 'production';
+  return {
+    ...e,
+    COOKIE_SECURE: e.COOKIE_SECURE ?? !isDevLike,
+    ENABLE_SWAGGER: e.ENABLE_SWAGGER ?? isDevLike,
+  };
+}
+
+export const ENV = Symbol('ENV');

@@ -1,0 +1,24 @@
+# Local development services. Production deployment (Coolify) comes in Phase 8.
+# Usage: docker compose -f infra/docker-compose.yml up -d
+# Redis and object storage are added in the phases that need them (media: Phase 3).
+name: alocamio
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: alocamio
+      POSTGRES_USER: alocamio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U alocamio -d alocamio']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
