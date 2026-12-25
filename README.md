@@ -2,6 +2,7 @@
 
 A marketplace that connects customers with carriers in Morocco. It is a mobile-first PWA in Arabic (RTL) and French (LTR).
 The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
+Where the project stands, production setup and next steps: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Status
 
