@@ -6,6 +6,7 @@ name: alocamio
 
 x-api-env: &api-env
   NODE_ENV: production
+  RUN_MIGRATIONS: 'false'
   DATABASE_URL: ${DATABASE_URL:?}
   JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
   STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:?}

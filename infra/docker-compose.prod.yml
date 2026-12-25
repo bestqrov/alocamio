@@ -7,6 +7,7 @@ name: alocamio
 
 x-api-env: &api-env
   NODE_ENV: production
+  RUN_MIGRATIONS: 'false'
   DATABASE_URL: postgresql://alocamio:${POSTGRES_PASSWORD:?}@postgres:5432/alocamio
   JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
   STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:?}

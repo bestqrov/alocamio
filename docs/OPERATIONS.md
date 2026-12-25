@@ -24,6 +24,22 @@ Use `infra/docker-compose.coolify.yml` instead. It is the same stack without the
    If that returns no row, change the database image to `postgis/postgis:17-3.5` in Coolify, then restart it.
 4. Backups: turn on Coolify's scheduled database backups (to S3) instead of the `pg_dump` step of `backup.sh`. Keep backing up the `uploads` volume, or use `STORAGE_DRIVER=s3`.
 
+### Using two Coolify Applications (build pack: Dockerfile)
+
+| | API application | Web application |
+|---|---|---|
+| Base directory | `/` | `/` |
+| Dockerfile location | `/apps/api/Dockerfile` | `/apps/web/Dockerfile` |
+| Docker build stage target | `runtime` | (empty) |
+| Ports exposes | `4000` | `3000` |
+| Domain | none (internal only) | `https://<your domain>` |
+| Persistent storage | volume mounted at `/data/uploads` | — |
+| Variables | `DATABASE_URL`, `JWT_ACCESS_SECRET`, `STORAGE_SIGNING_SECRET`, `MFA_ENCRYPTION_KEY`, `CORS_ORIGINS=https://<your domain>`, `TRUST_PROXY_HOPS=1` | `API_INTERNAL_URL=http://<API container name>:4000`, marked as a **build** variable |
+
+- The API container applies pending migrations when it starts (`docker-entrypoint.sh`), so leave the pre- and post-deployment commands empty.
+- Put both applications in the same project and environment as the database. Coolify then lets the containers reach each other by name.
+- The API's container name is shown in its application's settings.
+
 ## 2. Secrets
 
 Set these as Coolify secrets, or in `infra/.env.production` on the host. That file is git-ignored: never commit it.
