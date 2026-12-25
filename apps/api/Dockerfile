@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 # Build from the repository root:  docker build -f apps/api/Dockerfile -t alocamio-api .
 FROM node:20.19-bookworm-slim AS build
+# Prisma's migration engine needs OpenSSL; the slim image does not ship it.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
@@ -18,6 +20,8 @@ CMD ["npx", "prisma", "migrate", "deploy"]
 
 FROM node:20.19-bookworm-slim AS runtime
 ENV NODE_ENV=production
+# Prisma's migration engine needs OpenSSL; the slim image does not ship it.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
