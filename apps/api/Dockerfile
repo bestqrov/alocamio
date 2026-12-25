@@ -21,7 +21,7 @@ CMD ["npx", "prisma", "migrate", "deploy"]
 FROM node:20.19-bookworm-slim AS runtime
 ENV NODE_ENV=production
 # Prisma's migration engine needs OpenSSL; the slim image does not ship it.
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
@@ -39,6 +39,6 @@ ENV STORAGE_DIR=/data/uploads PORT=4000
 USER node
 WORKDIR /app/apps/api
 EXPOSE 4000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD curl -fsS http://127.0.0.1:${PORT}/api/v1/health || exit 1
 # Applies migrations, then starts. RUN_MIGRATIONS=false to skip (when a separate job runs them).
 CMD ["./docker-entrypoint.sh"]

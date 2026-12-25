@@ -16,6 +16,7 @@ ENV API_INTERNAL_URL=$API_INTERNAL_URL NEXT_TELEMETRY_DISABLED=1
 RUN npm run build -w @alocamio/shared && npm run build -w @alocamio/web
 
 FROM node:20.19-bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=build --chown=node:node /app/apps/web/.next/standalone ./
@@ -23,5 +24,5 @@ COPY --from=build --chown=node:node /app/apps/web/.next/static apps/web/.next/st
 COPY --from=build --chown=node:node /app/apps/web/public apps/web/public
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD curl -fsS -o /dev/null http://127.0.0.1:3000/ || exit 1
 CMD ["node", "apps/web/server.js"]
