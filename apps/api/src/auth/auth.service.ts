@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { ENV, Env } from '../config/env';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
+import { MfaService } from './mfa.service';
 
 export interface RequestContext {
   ip: string | null;
@@ -31,6 +32,7 @@ export function toMe(user: UserWithRoles): MeResponse {
     roles: user.roles.map((r) => r.role),
     status: user.status,
     createdAt: user.createdAt.toISOString(),
+    mfaEnabled: !!user.mfaEnabledAt,
   };
 }
 
@@ -42,6 +44,7 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
     @Inject(ENV) private readonly env: Env,
+    private readonly mfa: MfaService,
   ) {}
 
   async register(data: RegisterData, ctx: RequestContext): Promise<{ user: MeResponse; tokens: IssuedTokens }> {
@@ -105,7 +108,15 @@ export class AuthService {
     }
     if (user.status !== 'ACTIVE') throw new ForbiddenException('account_suspended');
 
-    const tokens = await this.createSession(user.id, ctx);
+    // Second factor, only after the password was right (so its existence is not revealed to guessers).
+    let mfa = false;
+    if (user.mfaEnabledAt) {
+      if (!input.otp) throw new UnauthorizedException('mfa_required');
+      if (!(await this.mfa.verifyForLogin(user, input.otp, ctx.ip))) throw new UnauthorizedException('invalid_otp');
+      mfa = true;
+    }
+
+    const tokens = await this.createSession(user.id, ctx, randomUUID(), mfa);
     await this.audit.log({ action: 'auth.login.success', actorId: user.id, entityType: 'session', entityId: tokens.sessionId, ip: ctx.ip });
     return { user: toMe(user), tokens };
   }
@@ -136,7 +147,7 @@ export class AuthService {
       await this.revokeFamily(session.familyId);
       throw new UnauthorizedException('invalid_session');
     }
-    return this.createSession(session.userId, ctx, session.familyId);
+    return this.createSession(session.userId, ctx, session.familyId, session.mfa);
   }
 
   /** Revokes the session family identified by the refresh token and/or the access-token session id. */
@@ -157,7 +168,7 @@ export class AuthService {
   }
 
   /** Resolves an access token to an active user. Used by the global auth guard on every request. */
-  async authenticate(accessToken: string): Promise<{ id: string; roles: Role[]; sessionId: string } | null> {
+  async authenticate(accessToken: string): Promise<{ id: string; roles: Role[]; sessionId: string; mfa: boolean } | null> {
     const claims = await this.tokens.verifyAccess(accessToken);
     if (!claims) return null;
     const session = await this.prisma.authSession.findUnique({
@@ -165,10 +176,10 @@ export class AuthService {
       include: { user: { include: { roles: true } } },
     });
     if (!session || session.userId !== claims.sub || session.revokedAt || session.user.status !== 'ACTIVE') return null;
-    return { id: session.userId, roles: session.user.roles.map((r) => r.role), sessionId: session.id };
+    return { id: session.userId, roles: session.user.roles.map((r) => r.role), sessionId: session.id, mfa: session.mfa };
   }
 
-  private async createSession(userId: string, ctx: RequestContext, familyId: string = randomUUID()): Promise<IssuedTokens> {
+  private async createSession(userId: string, ctx: RequestContext, familyId: string = randomUUID(), mfa = false): Promise<IssuedTokens> {
     const refreshToken = this.tokens.randomToken();
     const session = await this.prisma.authSession.create({
       data: {
@@ -178,6 +189,7 @@ export class AuthService {
         expiresAt: new Date(Date.now() + this.env.REFRESH_TOKEN_TTL_DAYS * 86_400_000),
         ip: ctx.ip?.slice(0, 64) ?? null,
         userAgent: ctx.userAgent?.slice(0, 255) ?? null,
+        mfa,
       },
       select: { id: true },
     });

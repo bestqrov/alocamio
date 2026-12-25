@@ -19,6 +19,8 @@ export interface AuthUser {
   id: string;
   roles: Role[];
   sessionId: string;
+  /** The session proved a second factor. */
+  mfa?: boolean;
 }
 
 export type AuthedRequest = Request & { user?: AuthUser };

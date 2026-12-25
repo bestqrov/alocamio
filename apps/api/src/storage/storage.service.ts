@@ -5,6 +5,7 @@ import { dirname, isAbsolute, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import { ENV, Env } from '../config/env';
+import { S3Client } from './s3';
 
 const KEY_PATTERN = /^[a-z][a-z-]{1,30}\/[0-9a-f-]{36}\.[a-z0-9]{3,4}$/;
 
@@ -16,34 +17,60 @@ export interface SignedFile {
 }
 
 /**
- * Private object storage. MVP driver: local disk outside the web root.
- * The interface (put/read/delete + signed URLs) matches what an S3-compatible driver will offer in Phase 3.
+ * Private object storage: local disk outside the web root, or a private S3-compatible bucket (STORAGE_DRIVER).
+ * Either way files are only reachable through short-lived signed links served by the API, never by public URLs.
  */
 @Injectable()
 export class StorageService {
   private readonly root: string;
+  private readonly s3: S3Client | null;
 
   constructor(@Inject(ENV) private readonly env: Env) {
     this.root = isAbsolute(env.STORAGE_DIR) ? env.STORAGE_DIR : resolve(process.cwd(), env.STORAGE_DIR);
+    this.s3 =
+      env.STORAGE_DRIVER === 's3'
+        ? new S3Client({
+            endpoint: env.S3_ENDPOINT!,
+            region: env.S3_REGION,
+            bucket: env.S3_BUCKET!,
+            accessKeyId: env.S3_ACCESS_KEY_ID!,
+            secretAccessKey: env.S3_SECRET_ACCESS_KEY!,
+            forcePathStyle: env.S3_FORCE_PATH_STYLE ?? true,
+          })
+        : null;
   }
 
   /** Stores bytes under a random, unguessable key. Returns the key and a SHA-256 of the content. */
   async put(prefix: string, ext: string, data: Buffer): Promise<{ key: string; sha256: string }> {
     const key = `${prefix}/${randomUUID()}.${ext}`;
+    const sha256 = createHash('sha256').update(data).digest('hex');
+    if (this.s3) {
+      if (!KEY_PATTERN.test(key)) throw new Error('Invalid storage key');
+      await this.s3.put(key, data);
+      return { key, sha256 };
+    }
     const path = this.pathFor(key);
     await mkdir(dirname(path), { recursive: true });
     // 0o600: readable only by the API's OS user. `wx` never overwrites.
     await writeFile(path, data, { mode: 0o600, flag: 'wx' });
-    return { key, sha256: createHash('sha256').update(data).digest('hex') };
+    return { key, sha256 };
   }
 
   async open(key: string): Promise<{ stream: Readable; size: number }> {
+    if (this.s3) {
+      if (!KEY_PATTERN.test(key)) throw new Error('Invalid storage key');
+      return this.s3.get(key);
+    }
     const path = this.pathFor(key);
     const info = await stat(path);
     return { stream: createReadStream(path), size: info.size };
   }
 
   async delete(key: string): Promise<void> {
+    if (this.s3) {
+      if (!KEY_PATTERN.test(key)) throw new Error('Invalid storage key');
+      return this.s3.delete(key);
+    }
     await rm(this.pathFor(key), { force: true });
   }
 

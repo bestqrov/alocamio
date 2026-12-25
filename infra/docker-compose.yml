@@ -1,4 +1,4 @@
-# Local development services. Production deployment (Coolify) comes in Phase 8.
+# Local development services. Production: infra/docker-compose.prod.yml (docs/OPERATIONS.md).
 # Usage: docker compose -f infra/docker-compose.yml up -d
 # Redis and object storage are added in the phases that need them (media: Phase 3).
 name: alocamio

@@ -6,14 +6,17 @@ import { AuthService } from './auth.service';
 import { JwtAuthGuard, RolesGuard } from './guards';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
+import { MfaService } from './mfa.service';
+import { MfaController } from './mfa.controller';
 
 @Module({
   imports: [JwtModule.register({})],
-  controllers: [AuthController],
+  controllers: [AuthController, MfaController],
   providers: [
     AuthService,
     PasswordService,
     TokenService,
+    MfaService,
     // Order matters: authenticate first, then check roles.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

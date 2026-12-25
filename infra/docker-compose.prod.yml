@@ -1,0 +1,77 @@
+# Production stack (Coolify "Docker Compose" resource, or plain `docker compose`).
+#   docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.production up -d --build
+# Every secret comes from the environment (Coolify secrets or infra/.env.production, never committed).
+# TLS is terminated by Coolify's proxy (Traefik); only `web` is exposed. The API stays internal and
+# is reached through the web origin's /api rewrite, so cookies remain first-party.
+name: alocamio
+
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://alocamio:${POSTGRES_PASSWORD:?}@postgres:5432/alocamio
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
+  STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:?}
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?}
+  ADMIN_MFA_REQUIRED: ${ADMIN_MFA_REQUIRED:-true}
+  CORS_ORIGINS: ${PUBLIC_ORIGIN:?}
+  TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+  ENABLE_SWAGGER: 'false'
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_REGION: ${S3_REGION:-}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+  STT_PROVIDER: ${STT_PROVIDER:-none}
+  STT_URL: ${STT_URL:-}
+  STT_API_KEY: ${STT_API_KEY:-}
+  STT_MODEL: ${STT_MODEL:-}
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: alocamio
+      POSTGRES_USER: alocamio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U alocamio -d alocamio']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: { context: .., dockerfile: apps/api/Dockerfile, target: migrate }
+    environment:
+      DATABASE_URL: postgresql://alocamio:${POSTGRES_PASSWORD:?}@postgres:5432/alocamio
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+
+  api:
+    build: { context: .., dockerfile: apps/api/Dockerfile, target: runtime }
+    restart: unless-stopped
+    environment: *api-env
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args: { API_INTERNAL_URL: 'http://api:4000' }
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    ports:
+      - '127.0.0.1:3000:3000'
+
+volumes:
+  pgdata:
+  uploads:

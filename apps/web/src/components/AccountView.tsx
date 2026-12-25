@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { clearDraft } from '@/lib/request-draft';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
+import { SecurityPanel } from './SecurityPanel';
 
 export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
   const router = useRouter();
@@ -61,6 +62,7 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
         <Link className="tile" href={`/${locale}/vehicles`}>{t.vehicles.title}</Link>
         <Link className="tile" href={`/${locale}/companies`}>{t.companies.title}</Link>
       </nav>
+      <SecurityPanel locale={locale} t={t} staff={me.roles.includes('ADMIN') || me.roles.includes('SUPPORT')} />
 
       <form className="card form" onSubmit={save}>
         <h2>{t.profile.title}</h2>

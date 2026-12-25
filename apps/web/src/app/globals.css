@@ -506,3 +506,8 @@ ul.tags {
 .link { background: none; border: 0; padding: 0; color: #175cd3; text-decoration: underline; cursor: pointer; font: inherit; text-align: start; }
 .row.sub { padding-inline-start: 1rem; }
 .form.inline { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+/* Phase 8: two-step sign-in */
+.notice { padding: 0.75rem 1rem; border: 1px solid #fedf89; background: #fffaeb; border-radius: 8px; }
+.codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.25rem; list-style: none; padding: 0; }
+.secret { display: block; padding: 0.5rem; background: #f2f4f7; border-radius: 6px; font-size: 1.05rem; letter-spacing: 0.05em; word-break: break-all; }

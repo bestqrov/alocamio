@@ -24,6 +24,8 @@ const envSchema = z.object({
   ENABLE_SWAGGER: bool.optional(),
   /** Requests per minute per IP on sign-in/sign-up routes. */
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
+  /** File uploads (any multipart request) per client per minute. */
+  UPLOAD_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(30),
   /** Private file storage directory, outside any public web root. */
   STORAGE_DIR: z.string().min(1).default('.data/uploads'),
   /** Signs short-lived download URLs for private files. Must differ from JWT_ACCESS_SECRET. */
@@ -41,15 +43,31 @@ const envSchema = z.object({
   STT_URL: z.url().optional(),
   STT_API_KEY: z.string().min(1).optional(),
   STT_MODEL: z.string().min(1).max(80).default('whisper-1'),
+  /** Where private files live: local disk (single server) or any S3-compatible bucket (MinIO, R2, AWS). */
+  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  S3_ENDPOINT: z.url().optional(),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_BUCKET: z.string().min(3).max(63).optional(),
+  S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  S3_FORCE_PATH_STYLE: bool.optional(),
+  /** Encrypts MFA secrets at rest. Required in production; elsewhere derived from JWT_ACCESS_SECRET. */
+  MFA_ENCRYPTION_KEY: z.string().min(32, 'MFA_ENCRYPTION_KEY must be at least 32 characters').optional(),
+  /** Admin and support routes need an MFA-verified session. Defaults to true in production. */
+  ADMIN_MFA_REQUIRED: bool.optional(),
 });
 
-export type Env = Omit<z.output<typeof envSchema>, 'COOKIE_SECURE' | 'ENABLE_SWAGGER'> & {
+export type Env = Omit<z.output<typeof envSchema>, 'COOKIE_SECURE' | 'ENABLE_SWAGGER' | 'ADMIN_MFA_REQUIRED' | 'MFA_ENCRYPTION_KEY'> & {
   COOKIE_SECURE: boolean;
   ENABLE_SWAGGER: boolean;
+  ADMIN_MFA_REQUIRED: boolean;
+  MFA_ENCRYPTION_KEY: string;
 };
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  const parsed = envSchema.safeParse(source);
+  // Empty values (e.g. `S3_ENDPOINT: ${S3_ENDPOINT:-}` in compose) mean "not set".
+  const cleaned = Object.fromEntries(Object.entries(source).filter(([, v]) => v !== ''));
+  const parsed = envSchema.safeParse(cleaned);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
@@ -61,9 +79,17 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (e.STT_PROVIDER !== 'none' && (!e.STT_URL || !e.STT_API_KEY)) {
     throw new Error('Invalid environment configuration:\n  - STT_URL and STT_API_KEY are required when STT_PROVIDER is set');
   }
+  if (e.STORAGE_DRIVER === 's3' && (!e.S3_ENDPOINT || !e.S3_BUCKET || !e.S3_ACCESS_KEY_ID || !e.S3_SECRET_ACCESS_KEY)) {
+    throw new Error('Invalid environment configuration:\n  - S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required when STORAGE_DRIVER=s3');
+  }
   const isDevLike = e.NODE_ENV !== 'production';
+  if (!isDevLike && !e.MFA_ENCRYPTION_KEY) {
+    throw new Error('Invalid environment configuration:\n  - MFA_ENCRYPTION_KEY is required in production');
+  }
   return {
     ...e,
+    MFA_ENCRYPTION_KEY: e.MFA_ENCRYPTION_KEY ?? `dev-only:${e.JWT_ACCESS_SECRET}`,
+    ADMIN_MFA_REQUIRED: e.ADMIN_MFA_REQUIRED ?? !isDevLike,
     COOKIE_SECURE: e.COOKIE_SECURE ?? !isDevLike,
     ENABLE_SWAGGER: e.ENABLE_SWAGGER ?? isDevLike,
   };

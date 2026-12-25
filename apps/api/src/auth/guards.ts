@@ -1,4 +1,5 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { ENV, type Env } from '../config/env';
 import { Reflector } from '@nestjs/core';
 import type { Role } from '../generated/prisma/client';
 import { AuthedRequest, IS_PUBLIC, ROLES_KEY } from '../common/decorators';
@@ -28,10 +29,18 @@ export class JwtAuthGuard implements CanActivate {
   }
 }
 
-/** Global guard: enforces @Roles(...) using roles loaded from the database, never from the client. */
+const STAFF: readonly Role[] = ['ADMIN', 'SUPPORT'];
+
+/**
+ * Global guard: enforces @Roles(...) using roles loaded from the database, never from the client.
+ * Staff-only routes also need a session that proved a second factor when ADMIN_MFA_REQUIRED is on.
+ */
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    @Optional() @Inject(ENV) private readonly env?: Pick<Env, 'ADMIN_MFA_REQUIRED'>,
+  ) {}
 
   canActivate(context: ExecutionContext): boolean {
     const required = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [context.getHandler(), context.getClass()]);
@@ -39,6 +48,7 @@ export class RolesGuard implements CanActivate {
     const user = context.switchToHttp().getRequest<AuthedRequest>().user;
     if (!user) throw new UnauthorizedException('not_authenticated');
     if (!required.some((role) => user.roles.includes(role))) throw new ForbiddenException('insufficient_role');
+    if (this.env?.ADMIN_MFA_REQUIRED && required.every((r) => STAFF.includes(r)) && !user.mfa) throw new ForbiddenException('mfa_required');
     return true;
   }
 }

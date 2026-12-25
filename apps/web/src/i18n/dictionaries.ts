@@ -4,6 +4,7 @@ import { offersAr, offersFr } from './offers-dict';
 import { pricingAr, pricingFr } from './pricing-dict';
 import { voiceAr, voiceFr } from './voice-dict';
 import { deliveryAr, deliveryFr } from './delivery-dict';
+import { securityAr, securityFr } from './security-dict';
 
 const ar = {
   ...requestsAr,
@@ -11,6 +12,7 @@ const ar = {
   ...pricingAr,
   ...voiceAr,
   ...deliveryAr,
+  ...securityAr,
   meta: { title: 'ألو كاميو — النقل ببساطة', description: 'منصة تربط الزبناء بالناقلين في المغرب' },
   nav: { home: 'الرئيسية', login: 'تسجيل الدخول', register: 'إنشاء حساب', account: 'حسابي', otherLocale: 'Français' },
   home: {
@@ -139,6 +141,7 @@ const ar = {
     ...offersAr.offerErrors,
     ...voiceAr.voiceErrors,
     ...deliveryAr.deliveryErrors,
+    ...securityAr.securityErrors,
     generic: 'وقع خطأ. حاول مرة أخرى.',
     not_found: 'غير موجود.',
     plate_exists: 'هذه اللوحة مسجلة من قبل.',
@@ -182,6 +185,7 @@ const fr: Dictionary = {
   ...pricingFr,
   ...voiceFr,
   ...deliveryFr,
+  ...securityFr,
   meta: { title: 'ALO CAMIO — Le transport, simplement', description: 'La plateforme qui relie clients et transporteurs au Maroc' },
   nav: { home: 'Accueil', login: 'Connexion', register: 'Créer un compte', account: 'Mon compte', otherLocale: 'العربية' },
   home: {
@@ -310,6 +314,7 @@ const fr: Dictionary = {
     ...offersFr.offerErrors,
     ...voiceFr.voiceErrors,
     ...deliveryFr.deliveryErrors,
+    ...securityFr.securityErrors,
     generic: 'Une erreur est survenue. Réessayez.',
     not_found: 'Introuvable.',
     plate_exists: 'Cette immatriculation est déjà enregistrée.',

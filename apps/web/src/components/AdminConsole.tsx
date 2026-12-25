@@ -33,6 +33,11 @@ export function AdminConsole({ locale, t }: { locale: Locale; t: Dictionary }) {
 
   return (
     <div className="stack">
+      {!me.mfaEnabled && (
+        <p className="notice">
+          🔐 {t.security.requiredForAdmin} <Link href={`/${locale}/account`}>{t.security.start}</Link>
+        </p>
+      )}
       <nav className="tabs" role="tablist">
         {TABS.map((x) => (
           <button key={x} role="tab" aria-selected={tab === x} className={`tab${tab === x ? ' active' : ''}`} type="button" onClick={() => setTab(x)}>
@@ -84,7 +89,7 @@ function useAction(t: Dictionary, after: () => unknown) {
       await fn();
       await after();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 403 ? t.admin.forbidden : errorMessage(t, err));
+      setError(err instanceof ApiError && err.status === 403 && err.code !== 'mfa_required' ? t.admin.forbidden : errorMessage(t, err));
     } finally {
       setBusy(false);
     }

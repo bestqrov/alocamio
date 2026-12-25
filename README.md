@@ -57,6 +57,18 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
     - Pilot indicators: share of requests with an offer, time to the first offer, completions.
     - Verification queues, disputes, bookings, versioned pricing rules, user suspension with a reason, and the audit log.
     - Support staff can read. Decisions are admin-only, enforced by the API.
+- **Phase 8 (Hardening & Pilot)** is done:
+  - **Two-factor sign-in (TOTP)** works with any authenticator app.
+    - Secrets are encrypted at rest with AES-256-GCM (`MFA_ENCRYPTION_KEY`). Each code is accepted only once, and 8 single-use recovery codes are stored as hashes.
+    - Turning it off needs both the password and a code.
+    - With `ADMIN_MFA_REQUIRED` (on by default in production), the API refuses admin and support routes to any session that did not pass two-factor.
+  - **S3-compatible private storage** (`STORAGE_DRIVER=s3`): requests are signed with SigV4, and no new dependency was added. Files are still served only through short signed links.
+  - **Upload rate limit** of 30 per minute: one limit covers every multipart upload. Empty environment values count as unset.
+  - **Deployment:**
+    - Dockerfiles for the API (non-root, health check, separate `migrate` job) and for the web app (Next standalone).
+    - `infra/docker-compose.prod.yml` for Coolify.
+    - Backup and restore scripts with checksums.
+  - **Docs:** [docs/OPERATIONS.md](docs/OPERATIONS.md) covers deployment, secrets, backups, the restore drill, monitoring, the dependency audit and CNDP. [docs/PILOT_CHECKLIST.md](docs/PILOT_CHECKLIST.md) is the launch gate and lists the pilot metrics. Docker is not installed on the development machine, so the images and the restore drill still need a first run on the server.
 
 ## Layout
 
@@ -97,6 +109,10 @@ npm run typecheck
 
 By default, the integration tests start their own temporary PostgreSQL. To use a disposable database of your own instead, set `TEST_DATABASE_URL`. Its contents will be overwritten.
 
+## Production
+
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) and, before opening the pilot, [docs/PILOT_CHECKLIST.md](docs/PILOT_CHECKLIST.md).
+
 ## Security model
 
 - Passwords are hashed with Argon2id (19 MiB, t=2).
@@ -106,4 +122,5 @@ By default, the integration tests start their own temporary PostgreSQL. To use a
 - Roles are loaded from the database on every request, so granting a role, revoking a role or suspending an account takes effect immediately.
 - Uploaded files are checked by their real content and extension (documents: PDF, JPEG, PNG, WebP up to 10 MB; request media: JPEG, PNG, WebP up to 10 MB, MP4/MOV up to 30 MB and 30 s) and stored under random names outside any public folder (`STORAGE_DIR`). They can only be downloaded through a signed link that expires after 5 minutes, and every link issued is audited.
 - Users only see their own vehicles, requests, offers, trips and bookings, or those of companies they manage. Other ids return 404.
-- Sign-in and sign-up are rate-limited. Logs hide cookies and credentials. Helmet sets the security headers, and CORS only accepts the origins on the allow-list.
+- Admin and support accounts use two-factor sign-in (TOTP). In production, staff routes require it.
+- Sign-in and sign-up are rate-limited. Uploads have their own limit. Logs hide cookies and credentials. Helmet sets the security headers, and CORS only accepts the origins on the allow-list.

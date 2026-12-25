@@ -46,6 +46,8 @@ export const loginSchema = z
   .object({
     identifier: z.string().trim().min(3).max(254),
     password: z.string().min(1).max(PASSWORD_MAX),
+    /** Second factor, for accounts that enabled it: a 6-digit code or a recovery code. */
+    otp: z.string().trim().min(6).max(20).optional(),
   })
   .strict();
 export type LoginInput = z.input<typeof loginSchema>;
@@ -78,4 +80,5 @@ export interface MeResponse {
   roles: string[];
   status: 'ACTIVE' | 'SUSPENDED';
   createdAt: string;
+  mfaEnabled: boolean;
 }

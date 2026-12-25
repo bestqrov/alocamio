@@ -30,20 +30,27 @@ enum Locale {
 }
 
 model User {
-  id              String     @id @default(uuid(7)) @db.Uuid
-  fullName        String     @map("full_name") @db.VarChar(80)
+  id                String     @id @default(uuid(7)) @db.Uuid
+  fullName          String     @map("full_name") @db.VarChar(80)
   /// E.164, e.g. +212612345678
-  phone           String?    @unique @db.VarChar(20)
+  phone             String?    @unique @db.VarChar(20)
   /// Always stored lower-case
-  email           String?    @unique @db.VarChar(254)
-  passwordHash    String     @map("password_hash")
-  status          UserStatus @default(ACTIVE)
-  suspendedReason String?    @map("suspended_reason") @db.VarChar(500)
-  locale          Locale     @default(ar)
-  phoneVerifiedAt DateTime?  @map("phone_verified_at") @db.Timestamptz(3)
-  emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(3)
-  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  email             String?    @unique @db.VarChar(254)
+  passwordHash      String     @map("password_hash")
+  status            UserStatus @default(ACTIVE)
+  suspendedReason   String?    @map("suspended_reason") @db.VarChar(500)
+  locale            Locale     @default(ar)
+  phoneVerifiedAt   DateTime?  @map("phone_verified_at") @db.Timestamptz(3)
+  emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  /// TOTP secret, AES-256-GCM sealed (v1.iv.tag.data). Set at setup; active once mfaEnabledAt is set.
+  mfaSecret         String?    @map("mfa_secret") @db.VarChar(200)
+  mfaEnabledAt      DateTime?  @map("mfa_enabled_at") @db.Timestamptz(3)
+  /// Last accepted TOTP step: a code is never accepted twice.
+  mfaLastStep       Int?       @map("mfa_last_step")
+  /// SHA-256 of unused recovery codes.
+  mfaRecoveryHashes String[]   @map("mfa_recovery_hashes")
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   roles     UserRole[]    @relation("UserRoles")
   sessions  AuthSession[]
@@ -96,6 +103,8 @@ model AuthSession {
   tokenHash String    @unique @map("token_hash") @db.Char(64)
   expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// True when the sign-in (or a later step-up) proved a second factor.
+  mfa       Boolean   @default(false)
   userAgent String?   @map("user_agent") @db.VarChar(255)
   ip        String?   @db.VarChar(64)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

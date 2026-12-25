@@ -56,6 +56,13 @@ export class AppModule {
             // Only routes marked @AuthRateLimit() count against the stricter limit.
             skipIf: (ctx) => Reflect.getMetadata(AUTH_RATE_LIMIT, ctx.getHandler()) !== true,
           },
+          {
+            // Every upload endpoint takes multipart bodies, so this one limit covers documents, media, audio and evidence.
+            name: 'upload',
+            ttl: 60_000,
+            limit: env.UPLOAD_RATE_LIMIT_PER_MINUTE,
+            skipIf: (ctx) => !/^multipart\//i.test(String(ctx.switchToHttp().getRequest<IncomingMessage>().headers['content-type'] ?? '')),
+          },
         ]),
         PrismaModule,
         AuditModule,

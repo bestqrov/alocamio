@@ -31,6 +31,7 @@ export async function buildApp(overrides: Record<string, string> = {}) {
     COOKIE_SECURE: 'false',
     ENABLE_SWAGGER: 'false',
     AUTH_RATE_LIMIT_PER_MINUTE: '1000',
+    UPLOAD_RATE_LIMIT_PER_MINUTE: '1000',
     ...overrides,
   });
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] }).compile();
