@@ -154,3 +154,39 @@ export type VoiceNoteStatus = (typeof VOICE_NOTE_STATUSES)[number];
 export const AUDIO_MAX_BYTES = 3 * 1024 * 1024;
 export const AUDIO_MAX_SECONDS = 120;
 export const VOICE_TRANSCRIPT_MAX = 2000;
+
+// ---------------------------------------------------------------------------
+// Phase 7: delivery, disputes, ratings, notifications
+// ---------------------------------------------------------------------------
+
+/** Statuses where the transport is under way (or about to be) and the booking can be acted on. */
+export const ACTIVE_BOOKING_STATUSES = ['BOOKED', 'PICKUP_PENDING', 'IN_TRANSIT', 'DELIVERED_PENDING_CONFIRMATION'] as const satisfies readonly RequestStatus[];
+/** After pickup, a booking can no longer be cancelled; problems go through a dispute. */
+export const CANCELLABLE_BOOKING_STATUSES = ['BOOKED', 'PICKUP_PENDING'] as const satisfies readonly RequestStatus[];
+export const DISPUTE_REASONS = ['DAMAGED', 'MISSING_ITEMS', 'NOT_DELIVERED', 'LATE', 'NO_SHOW', 'PRICE_CHANGE', 'PAYMENT', 'BEHAVIOUR', 'OTHER'] as const;
+export type DisputeReason = (typeof DISPUTE_REASONS)[number];
+export const DISPUTE_STATUSES = ['OPEN', 'RESOLVED'] as const;
+export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
+export const DISPUTE_OUTCOMES = ['COMPLETED', 'CANCELLED'] as const;
+export type DisputeOutcome = (typeof DISPUTE_OUTCOMES)[number];
+export const MAX_DISPUTE_PHOTOS_PER_USER = 5;
+export const PAYMENT_METHODS = ['CASH', 'TRANSFER', 'OTHER'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export const NOTIFICATION_TYPES = [
+  'offer.received',
+  'offer.revised',
+  'offer.countered',
+  'offer.rejected',
+  'offer.withdrawn',
+  'offer.accepted',
+  'booking.pickup_started',
+  'booking.picked_up',
+  'booking.delivered',
+  'booking.completed',
+  'booking.cancelled',
+  'booking.payment_reported',
+  'dispute.opened',
+  'dispute.resolved',
+  'review.received',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

@@ -14,6 +14,7 @@ import { errorMessage } from './errors';
 export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
   const router = useRouter();
   const { data: me, error, setData } = useLoad<MeResponse>('/auth/me', locale);
+  const { data: unread } = useLoad<{ unread: number }>('/notifications/unread-count', locale);
   const [status, setStatus] = useState<string | null>(null);
 
   async function logout() {
@@ -50,7 +51,12 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
         {seesJobs && <Link className="tile" href={`/${locale}/jobs`}>{t.jobs.title}</Link>}
         {seesJobs && <Link className="tile" href={`/${locale}/trips`}>{t.trips.title}</Link>}
         {seesJobs && <Link className="tile" href={`/${locale}/offers`}>{t.offers.title}</Link>}
+        <Link className="tile" href={`/${locale}/notifications`}>
+          🔔 {t.notifications.title}
+          {unread && unread.unread > 0 && <span className="count">{unread.unread}</span>}
+        </Link>
         <Link className="tile" href={`/${locale}/bookings`}>{t.bookings.title}</Link>
+        {(me.roles.includes('ADMIN') || me.roles.includes('SUPPORT')) && <Link className="tile" href={`/${locale}/admin`}>🛠 {t.admin.title}</Link>}
         {isCarrier && <Link className="tile" href={`/${locale}/carrier`}>{t.carrier.title}</Link>}
         <Link className="tile" href={`/${locale}/vehicles`}>{t.vehicles.title}</Link>
         <Link className="tile" href={`/${locale}/companies`}>{t.companies.title}</Link>

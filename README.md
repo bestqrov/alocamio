@@ -40,6 +40,23 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
   - The user corrects the text and the summary, then confirms. Only then is a **draft** request (or the trip they reviewed) created. Publishing a request is still a separate step that needs confirmation.
   - Retention: raw audio is deleted on confirm or discard, or after `VOICE_AUDIO_RETENTION_HOURS` (24 by default). Unconfirmed notes are deleted after `VOICE_NOTE_RETENTION_DAYS` (30 by default). A sweep runs every 15 minutes.
   - WhatsApp uses official `wa.me` links only, opened by the user: a request summary with its link (no phone number), and a chat link to the other party once a booking exists. There is no automation and no bulk messaging.
+- **Phase 7 (Booking & Admin)** is done:
+  - **The full transport lifecycle** is tracked: BOOKED → PICKUP_PENDING → IN_TRANSIT → DELIVERED_PENDING_CONFIRMATION → COMPLETED.
+    - The carrier side (or the company driver assigned to the vehicle) moves it forward. Steps cannot be skipped.
+    - Only the customer's explicit receipt confirmation completes it.
+    - Each step goes through the central state service and is written to the status history and the audit log.
+  - **Cancellation after booking** is possible only before pickup, needs a reason, and gives the reserved weight back to the trip.
+  - **Disputes:**
+    - Either side can open one, with a reason, a description and evidence photos (re-encoded, metadata stripped). This freezes the transport.
+    - Only an admin can resolve it, as completed or as cancelled (capacity is released), with a reason both sides see.
+    - There is at most one open dispute per booking (partial unique index).
+  - **Ratings:** each side rates the other once (1–5) after completion. Customers see a carrier's or company's average on its offers. Drivers do not rate on the company's behalf.
+  - **Payment:** the carrier side declares how it was paid (`CASH_REPORTED`, or `PAID` for transfers). The interface states that the platform received nothing and does not verify the payment.
+  - **In-platform notifications** cover offers, every booking step, disputes and ratings. They are written in the same transaction as the event and carry no phone numbers.
+  - **Admin console** (`/admin`):
+    - Pilot indicators: share of requests with an offer, time to the first offer, completions.
+    - Verification queues, disputes, bookings, versioned pricing rules, user suspension with a reason, and the audit log.
+    - Support staff can read. Decisions are admin-only, enforced by the API.
 
 ## Layout
 

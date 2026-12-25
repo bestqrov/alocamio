@@ -19,6 +19,7 @@ import { RequestsModule } from './requests/requests.module';
 import { OffersModule } from './offers/offers.module';
 import { MatchingModule } from './matching/matching.module';
 import { VoiceModule } from './voice/voice.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { HealthController } from './health.controller';
 import { AUTH_RATE_LIMIT } from './common/decorators';
 
@@ -58,6 +59,7 @@ export class AppModule {
         ]),
         PrismaModule,
         AuditModule,
+        NotificationsModule,
         AuthModule,
         UsersModule,
         StorageModule,

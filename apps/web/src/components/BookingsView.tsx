@@ -10,6 +10,7 @@ import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { ItemsTable } from './RequestDetail';
 import { cityLabel } from './RequestsList';
+import { BookingActions, DisputeCard, ReviewPanel, Timeline } from './BookingActions';
 
 export function BookingsList({ locale, t }: { locale: Locale; t: Dictionary }) {
   const { data, error } = useLoad<Page<BookingSummary>>('/bookings/mine?pageSize=50', locale);
@@ -38,13 +39,13 @@ export function BookingsList({ locale, t }: { locale: Locale; t: Dictionary }) {
 /** After booking, both parties see each other's contact and the exact addresses. */
 export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary; id: string }) {
   const b = t.bookings;
-  const { data, error } = useLoad<BookingView>(`/bookings/${id}`, locale);
+  const { data, error, reload } = useLoad<BookingView>(`/bookings/${id}`, locale);
   if (error) return <p className="error">{errorMessage(t, error)}</p>;
   if (!data) return <p>{t.account.loading}</p>;
   const r = data.request;
   const o = data.offer;
   const includes = [o.includesLoading && t.offers.includesLoading, o.includesUnloading && t.offers.includesUnloading, o.includesTolls && t.offers.includesTolls].filter(Boolean);
-  const other = data.as === 'carrier' ? { label: b.customer, ...data.customer } : { label: b.carrier, name: data.carrier.name, phone: data.carrier.phone };
+  const other = data.as === 'carrier' || data.as === 'driver' ? { label: b.customer, ...data.customer } : { label: b.carrier, name: data.carrier.name, phone: data.carrier.phone };
 
   return (
     <div className="stack">
@@ -104,6 +105,12 @@ export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           {data.vehicle.make && ` · ${data.vehicle.make} ${data.vehicle.model ?? ''}`}
         </p>
       </section>
+      {data.as !== 'staff' && <BookingActions locale={locale} t={t} b={data} onChange={() => void reload()} />}
+      {data.disputes.map((d) => (
+        <DisputeCard key={d.id} locale={locale} t={t} id={d.id} canAdd={data.as !== 'staff'} />
+      ))}
+      <ReviewPanel t={t} b={data} onChange={() => void reload()} />
+      <Timeline locale={locale} t={t} b={data} />
       <h2>{t.requests.items}</h2>
       <ItemsTable t={t} items={r.items as RequestItem[]} />
     </div>

@@ -8,3 +8,4 @@ export * from './offers';
 export * from './pricing';
 export * from './voice';
 export * from './voice-schemas';
+export * from './bookings';

@@ -21,6 +21,12 @@ export function OfferCard({ locale, t, offer, children }: { locale: Locale; t: D
       <p>
         {offer.carrier.kind === 'company' ? `${o.company} · ` : ''}
         {offer.carrier.name} {offer.carrier.verified && <span className="badge verified">{o.verifiedCarrier}</span>}
+        {offer.rating && (
+          <small className="muted">
+            {' '}
+            {offer.rating.average != null ? t.delivery.ratingSummary.replace('{avg}', String(offer.rating.average)).replace('{n}', String(offer.rating.count)) : t.delivery.noRating}
+          </small>
+        )}
       </p>
       <p className="muted">
         {t.categories[offer.vehicle.category]}

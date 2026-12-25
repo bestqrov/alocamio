@@ -16,6 +16,7 @@ import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RequestStateService } from '../requests/request-state.service';
+import { NotificationsService } from '../notifications/notifications.module';
 import { PartiesService, partyOf } from './parties.service';
 import { isoDate } from './trips.service';
 
@@ -58,6 +59,7 @@ export class OffersService {
     private readonly audit: AuditService,
     private readonly parties: PartiesService,
     private readonly state: RequestStateService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -215,6 +217,7 @@ export class OffersService {
         { action: 'offer.created', actorId: user.id, entityType: 'offer', entityId: offer.id, metadata: { requestId, priceCentimes: offer.priceCentimes }, ip },
         tx,
       );
+      await this.notifications.notify(tx, [r.customerId], 'offer.received', { requestId, offerId: offer.id, priceCentimes: offer.priceCentimes }, user.id);
       return offer.id;
     });
     return this.carrierView((await this.load(this.prisma, id))!);
@@ -257,16 +260,18 @@ export class OffersService {
         },
       });
       await this.audit.log({ action: 'offer.revised', actorId: user.id, entityType: 'offer', entityId: offerId, metadata: { fields: changed }, ip }, tx);
+      await this.notifications.notify(tx, [request.customerId], 'offer.revised', { requestId: request.id, offerId }, user.id);
     });
     return this.carrierView((await this.load(this.prisma, offerId))!);
   }
 
   async withdraw(user: AuthUser, ip: string | null, offerId: string) {
     await this.prisma.$transaction(async (tx) => {
-      const { offer } = await this.lockOffer(tx, offerId);
+      const { offer, request } = await this.lockOffer(tx, offerId);
       await this.requireParty(user, offer);
       if (offer.status !== 'PENDING') throw new ConflictException('offer_not_pending');
       await tx.offer.update({ where: { id: offerId }, data: { status: 'WITHDRAWN' } });
+      await this.notifications.notify(tx, [request.customerId], 'offer.withdrawn', { requestId: request.id, offerId }, user.id);
       await tx.offerEvent.create({ data: { offerId, type: 'WITHDRAWN', actorId: user.id, priceCentimes: offer.priceCentimes } });
       await this.audit.log({ action: 'offer.withdrawn', actorId: user.id, entityType: 'offer', entityId: offerId, ip }, tx);
     });
@@ -289,6 +294,7 @@ export class OffersService {
       await tx.offer.update({ where: { id: offerId }, data: { status: 'REJECTED' } });
       await tx.offerEvent.create({ data: { offerId, type: 'REJECTED', actorId: user.id, priceCentimes: offer.priceCentimes, message: clean(reason) } });
       await this.audit.log({ action: 'offer.rejected', actorId: user.id, entityType: 'offer', entityId: offerId, ip }, tx);
+      await this.notifications.notify(tx, await this.notifications.partyUsers(tx, offer), 'offer.rejected', { requestId: request.id, offerId }, user.id);
     });
     return this.customerView((await this.load(this.prisma, offerId))!);
   }
@@ -306,6 +312,7 @@ export class OffersService {
         await this.state.transition(tx, { requestId: request.id, from: 'OFFERS_RECEIVED', to: 'NEGOTIATING', actor: 'customer', actorId: user.id });
       }
       await this.audit.log({ action: 'offer.countered', actorId: user.id, entityType: 'offer', entityId: offerId, metadata: { priceCentimes: d.priceCentimes }, ip }, tx);
+      await this.notifications.notify(tx, await this.notifications.partyUsers(tx, offer), 'offer.countered', { requestId: request.id, offerId, priceCentimes: d.priceCentimes }, user.id);
     });
     return this.customerView((await this.load(this.prisma, offerId))!);
   }
@@ -376,6 +383,7 @@ export class OffersService {
           },
           tx,
         );
+        await this.notifications.notify(tx, await this.notifications.partyUsers(tx, offer, offer.vehicleId), 'offer.accepted', { requestId: request.id, offerId, bookingId: booking.id }, user.id);
         return { bookingId: booking.id, requestId: request.id, offerId };
       });
     } catch (e) {
@@ -389,13 +397,36 @@ export class OffersService {
   // ---------------------------------------------------------------------------
 
   /** The customer (and staff) see every offer on their request; a carrier sees only its own party's offers. */
+  /** Average rating received by each offering party (carrier or company), from completed bookings. */
+  private async ratings(rows: Pick<Offer, 'carrierUserId' | 'companyId'>[]): Promise<Map<string, { average: number | null; count: number }>> {
+    const users = [...new Set(rows.filter((o) => !o.companyId && o.carrierUserId).map((o) => o.carrierUserId!))];
+    const companies = [...new Set(rows.filter((o) => o.companyId).map((o) => o.companyId!))];
+    const out = new Map<string, { average: number | null; count: number }>();
+    const put = (id: string | null, avg: number | null, count: number) => id && out.set(id, { average: avg == null ? null : Math.round(avg * 10) / 10, count });
+    if (users.length) {
+      for (const g of await this.prisma.review.groupBy({ by: ['targetUserId'], where: { targetUserId: { in: users }, authorSide: 'CUSTOMER' }, _avg: { rating: true }, _count: { _all: true } })) {
+        put(g.targetUserId, g._avg.rating, g._count._all);
+      }
+    }
+    if (companies.length) {
+      for (const g of await this.prisma.review.groupBy({ by: ['targetCompanyId'], where: { targetCompanyId: { in: companies } }, _avg: { rating: true }, _count: { _all: true } })) {
+        put(g.targetCompanyId, g._avg.rating, g._count._all);
+      }
+    }
+    return out;
+  }
+
   async listForRequest(user: AuthUser, requestId: string) {
     const request = await this.prisma.transportRequest.findUnique({ where: { id: requestId }, select: { customerId: true } });
     if (!request) throw new NotFoundException('request_not_found');
     const staff = user.roles.includes('ADMIN') || user.roles.includes('SUPPORT');
     if (request.customerId === user.id || staff) {
       const rows = await this.prisma.offer.findMany({ where: { requestId }, include: OFFER_INCLUDE, orderBy: { createdAt: 'asc' } });
-      return { view: 'customer' as const, items: rows.map((o) => this.customerView(o)) };
+      const ratings = await this.ratings(rows);
+      return {
+        view: 'customer' as const,
+        items: rows.map((o) => ({ ...this.customerView(o), rating: ratings.get(o.companyId ?? o.carrierUserId ?? '') ?? { average: null, count: 0 } })),
+      };
     }
     const rows = await this.prisma.offer.findMany({ where: { requestId, ...(await this.parties.scope(user)) }, include: OFFER_INCLUDE, orderBy: { createdAt: 'asc' } });
     if (!rows.length) {

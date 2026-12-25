@@ -7,7 +7,16 @@ import { PartiesService } from './parties.service';
 import { isoDate } from './trips.service';
 
 const INCLUDE = {
-  request: { include: { pickupCity: true, dropoffCity: true, items: { orderBy: { position: 'asc' } } } },
+  request: {
+    include: {
+      pickupCity: true,
+      dropoffCity: true,
+      items: { orderBy: { position: 'asc' } },
+      events: { orderBy: { createdAt: 'asc' }, select: { fromStatus: true, toStatus: true, reason: true, createdAt: true, actorId: true } },
+    },
+  },
+  reviews: { select: { authorSide: true, rating: true, comment: true, createdAt: true } },
+  disputes: { orderBy: { createdAt: 'desc' }, select: { id: true, status: true, reason: true, outcome: true, openedBySide: true, createdAt: true } },
   vehicle: true,
   customer: { select: { id: true, fullName: true, phone: true } },
   carrier: { select: { id: true, fullName: true, phone: true, carrierProfile: { select: { displayName: true, whatsappPhone: true, status: true } } } },
@@ -15,6 +24,8 @@ const INCLUDE = {
   offer: { select: { includesLoading: true, includesUnloading: true, includesTolls: true, extraServices: true, notes: true } },
 } as const satisfies Prisma.BookingInclude;
 type FullBooking = Prisma.BookingGetPayload<{ include: typeof INCLUDE }>;
+
+export type BookingAs = 'customer' | 'carrier' | 'driver' | 'staff';
 
 const city = (c: City | null) => (c ? { id: c.id, slug: c.slug, nameAr: c.nameAr, nameFr: c.nameFr } : null);
 
@@ -29,7 +40,7 @@ export class BookingsService {
     private readonly parties: PartiesService,
   ) {}
 
-  private view(b: FullBooking, as: 'customer' | 'carrier' | 'staff') {
+  private view(b: FullBooking, as: BookingAs) {
     const r = b.request;
     const carrier = b.company
       ? { kind: 'company' as const, name: b.company.tradeName ?? b.company.legalName, phone: b.company.phone, verified: b.company.status === 'VERIFIED' }
@@ -45,8 +56,31 @@ export class BookingsService {
       agreedPriceCentimes: b.agreedPriceCentimes,
       currency: b.currency,
       paymentStatus: b.paymentStatus,
+      paymentMethod: b.paymentMethod,
+      paymentReportedAt: b.paymentReportedAt,
       reservedKg: b.reservedKg,
       createdAt: b.createdAt,
+      pickupStartedAt: b.pickupStartedAt,
+      pickedUpAt: b.pickedUpAt,
+      deliveredAt: b.deliveredAt,
+      deliveryNote: b.deliveryNote,
+      completedAt: b.completedAt,
+      cancelledAt: b.cancelledAt,
+      cancelReason: b.cancelReason,
+      cancelledBy: !b.cancelledAt ? null : b.cancelledById === b.customerId ? ('customer' as const) : b.request.status === 'CANCELLED' && b.disputes.some((d) => d.outcome === 'CANCELLED') ? ('platform' as const) : ('carrier' as const),
+      /** Status history; who acted is reduced to "this side / the other side / platform". */
+      timeline: b.request.events.map((e) => ({
+        from: e.fromStatus,
+        to: e.toStatus,
+        reason: e.reason,
+        at: e.createdAt,
+        by: e.fromStatus === 'DISPUTED' || !e.actorId ? ('platform' as const) : e.actorId === b.customerId ? ('customer' as const) : ('carrier' as const),
+      })),
+      reviews: {
+        byCustomer: b.reviews.find((x) => x.authorSide === 'CUSTOMER') ?? null,
+        byCarrier: b.reviews.find((x) => x.authorSide === 'CARRIER') ?? null,
+      },
+      disputes: b.disputes,
       offer: b.offer,
       request: {
         id: r.id,
@@ -77,9 +111,11 @@ export class BookingsService {
     };
   }
 
-  private async role(user: AuthUser, b: Pick<FullBooking, 'customerId' | 'carrierUserId' | 'companyId'>): Promise<'customer' | 'carrier' | 'staff' | null> {
+  private async role(user: AuthUser, b: Pick<FullBooking, 'customerId' | 'carrierUserId' | 'companyId' | 'vehicle'>): Promise<BookingAs | null> {
     if (b.customerId === user.id) return 'customer';
     if (await this.parties.actsFor(user, b)) return 'carrier';
+    // A company driver assigned to the vehicle runs the transport, so needs the addresses and contacts.
+    if (b.companyId && b.vehicle.assignedDriverId === user.id) return 'driver';
     if (user.roles.includes('ADMIN') || user.roles.includes('SUPPORT')) return 'staff';
     return null;
   }
@@ -99,7 +135,9 @@ export class BookingsService {
   }
 
   async mine(user: AuthUser, p: Pagination) {
-    const where: Prisma.BookingWhereInput = { OR: [{ customerId: user.id }, ...(await this.parties.scope(user)).OR] };
+    const where: Prisma.BookingWhereInput = {
+      OR: [{ customerId: user.id }, ...(await this.parties.scope(user)).OR, { companyId: { not: null }, vehicle: { assignedDriverId: user.id } }],
+    };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.booking.findMany({ where, include: INCLUDE, orderBy: { createdAt: 'desc' }, skip: (p.page - 1) * p.pageSize, take: p.pageSize }),
       this.prisma.booking.count({ where }),

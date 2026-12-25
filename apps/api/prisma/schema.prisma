@@ -50,18 +50,24 @@ model User {
   auditLogs AuditLog[]
 
   carrierProfile    CarrierProfile?
-  companyMembers    CompanyMember[]    @relation("MemberUser")
-  ownedVehicles     Vehicle[]          @relation("VehicleOwner")
-  assignedVehicles  Vehicle[]          @relation("VehicleDriver")
-  uploadedDocs      VehicleDocument[]  @relation("DocUploader")
-  accountDocs       AccountDocument[]  @relation("AccountDocOwner")
-  requests          TransportRequest[] @relation("RequestCustomer")
-  mediaAssets       MediaAsset[]       @relation("MediaOwner")
-  trips             Trip[]             @relation("TripCarrier")
-  offers            Offer[]            @relation("OfferCarrier")
-  bookingsAsClient  Booking[]          @relation("BookingCustomer")
-  bookingsAsCarrier Booking[]          @relation("BookingCarrier")
+  companyMembers    CompanyMember[]     @relation("MemberUser")
+  ownedVehicles     Vehicle[]           @relation("VehicleOwner")
+  assignedVehicles  Vehicle[]           @relation("VehicleDriver")
+  uploadedDocs      VehicleDocument[]   @relation("DocUploader")
+  accountDocs       AccountDocument[]   @relation("AccountDocOwner")
+  requests          TransportRequest[]  @relation("RequestCustomer")
+  mediaAssets       MediaAsset[]        @relation("MediaOwner")
+  trips             Trip[]              @relation("TripCarrier")
+  offers            Offer[]             @relation("OfferCarrier")
+  bookingsAsClient  Booking[]           @relation("BookingCustomer")
+  bookingsAsCarrier Booking[]           @relation("BookingCarrier")
   voiceNotes        VoiceNote[]
+  disputesOpened    Dispute[]           @relation("DisputeOpener")
+  disputesResolved  Dispute[]           @relation("DisputeResolver")
+  disputeFiles      DisputeAttachment[]
+  reviewsWritten    Review[]            @relation("ReviewAuthor")
+  reviewsReceived   Review[]            @relation("ReviewTargetUser")
+  notifications     Notification[]
 
   @@index([status])
   @@index([createdAt])
@@ -216,6 +222,7 @@ model Company {
   vehicles  Vehicle[]
   documents AccountDocument[]
   trips     Trip[]
+  reviews   Review[]
   offers    Offer[]
   bookings  Booking[]
 
@@ -673,21 +680,33 @@ model OfferEvent {
 /// The agreement created by accepting one offer. One per request and one per offer (unique), so a request can
 /// never be booked twice even under concurrent acceptance.
 model Booking {
-  id                  String        @id @default(uuid(7)) @db.Uuid
-  requestId           String        @unique @map("request_id") @db.Uuid
-  offerId             String        @unique @map("offer_id") @db.Uuid
-  customerId          String        @map("customer_id") @db.Uuid
-  carrierUserId       String?       @map("carrier_user_id") @db.Uuid
-  companyId           String?       @map("company_id") @db.Uuid
-  vehicleId           String        @map("vehicle_id") @db.Uuid
-  tripId              String?       @map("trip_id") @db.Uuid
-  agreedPriceCentimes Int           @map("agreed_price_centimes")
-  currency            String        @default("MAD") @db.Char(3)
+  id                  String         @id @default(uuid(7)) @db.Uuid
+  requestId           String         @unique @map("request_id") @db.Uuid
+  offerId             String         @unique @map("offer_id") @db.Uuid
+  customerId          String         @map("customer_id") @db.Uuid
+  carrierUserId       String?        @map("carrier_user_id") @db.Uuid
+  companyId           String?        @map("company_id") @db.Uuid
+  vehicleId           String         @map("vehicle_id") @db.Uuid
+  tripId              String?        @map("trip_id") @db.Uuid
+  agreedPriceCentimes Int            @map("agreed_price_centimes")
+  currency            String         @default("MAD") @db.Char(3)
   /// Weight reserved on the trip, if any
-  reservedKg          Int           @default(0) @map("reserved_kg")
-  paymentStatus       PaymentStatus @default(PENDING) @map("payment_status")
-  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  reservedKg          Int            @default(0) @map("reserved_kg")
+  paymentStatus       PaymentStatus  @default(PENDING) @map("payment_status")
+  /// Declared by the carrier; not verified by the platform.
+  paymentMethod       PaymentMethod? @map("payment_method")
+  paymentReportedAt   DateTime?      @map("payment_reported_at") @db.Timestamptz(3)
+  paymentReportedById String?        @map("payment_reported_by_id") @db.Uuid
+  pickupStartedAt     DateTime?      @map("pickup_started_at") @db.Timestamptz(3)
+  pickedUpAt          DateTime?      @map("picked_up_at") @db.Timestamptz(3)
+  deliveredAt         DateTime?      @map("delivered_at") @db.Timestamptz(3)
+  deliveryNote        String?        @map("delivery_note") @db.VarChar(500)
+  completedAt         DateTime?      @map("completed_at") @db.Timestamptz(3)
+  cancelledAt         DateTime?      @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById       String?        @map("cancelled_by_id") @db.Uuid
+  cancelReason        String?        @map("cancel_reason") @db.VarChar(500)
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   request  TransportRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
   offer    Offer            @relation(fields: [offerId], references: [id], onDelete: Restrict)
@@ -696,6 +715,8 @@ model Booking {
   company  Company?         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   vehicle  Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   trip     Trip?            @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  disputes Dispute[]
+  reviews  Review[]
 
   @@index([customerId, createdAt])
   @@index([carrierUserId, createdAt])
@@ -793,4 +814,122 @@ model VoiceNote {
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@map("voice_notes")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7: delivery, disputes, ratings, notifications
+// ---------------------------------------------------------------------------
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+  OTHER
+}
+
+enum DisputeReason {
+  DAMAGED
+  MISSING_ITEMS
+  NOT_DELIVERED
+  LATE
+  NO_SHOW
+  PRICE_CHANGE
+  PAYMENT
+  BEHAVIOUR
+  OTHER
+}
+
+enum DisputeStatus {
+  OPEN
+  RESOLVED
+}
+
+enum BookingSide {
+  CUSTOMER
+  CARRIER
+}
+
+/// A complaint about a booking. While OPEN the request is DISPUTED; an admin resolves it to COMPLETED or CANCELLED.
+model Dispute {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  bookingId      String         @map("booking_id") @db.Uuid
+  openedById     String         @map("opened_by_id") @db.Uuid
+  openedBySide   BookingSide    @map("opened_by_side")
+  reason         DisputeReason
+  description    String         @db.VarChar(2000)
+  /// Request status when the dispute was opened.
+  previousStatus RequestStatus  @map("previous_status")
+  status         DisputeStatus  @default(OPEN)
+  outcome        RequestStatus?
+  resolutionNote String?        @map("resolution_note") @db.VarChar(2000)
+  resolvedById   String?        @map("resolved_by_id") @db.Uuid
+  resolvedAt     DateTime?      @map("resolved_at") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  booking     Booking             @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  openedBy    User                @relation("DisputeOpener", fields: [openedById], references: [id], onDelete: Restrict)
+  resolvedBy  User?               @relation("DisputeResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+  attachments DisputeAttachment[]
+
+  @@index([status, createdAt])
+  @@index([bookingId])
+  @@map("disputes")
+}
+
+/// Evidence photos, re-encoded like request photos (metadata stripped).
+model DisputeAttachment {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  disputeId  String   @map("dispute_id") @db.Uuid
+  uploaderId String   @map("uploader_id") @db.Uuid
+  storageKey String   @unique @map("storage_key") @db.VarChar(80)
+  mimeType   String   @map("mime_type") @db.VarChar(40)
+  sizeBytes  Int      @map("size_bytes")
+  sha256     String   @db.Char(64)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  dispute  Dispute @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  uploader User    @relation(fields: [uploaderId], references: [id], onDelete: Restrict)
+
+  @@index([disputeId])
+  @@map("dispute_attachments")
+}
+
+/// One rating per side per completed booking. The customer rates the carrier party (a carrier or a company);
+/// the carrier side rates the customer.
+model Review {
+  id              String      @id @default(uuid(7)) @db.Uuid
+  bookingId       String      @map("booking_id") @db.Uuid
+  authorId        String      @map("author_id") @db.Uuid
+  authorSide      BookingSide @map("author_side")
+  targetUserId    String?     @map("target_user_id") @db.Uuid
+  targetCompanyId String?     @map("target_company_id") @db.Uuid
+  rating          Int         @db.SmallInt
+  comment         String?     @db.VarChar(500)
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking       Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  author        User     @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  targetUser    User?    @relation("ReviewTargetUser", fields: [targetUserId], references: [id], onDelete: Restrict)
+  targetCompany Company? @relation(fields: [targetCompanyId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, authorSide])
+  @@index([targetUserId])
+  @@index([targetCompanyId])
+  @@map("reviews")
+}
+
+/// In-platform notifications (spec §9). They carry nothing the recipient could not already see.
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String    @db.VarChar(40)
+  data      Json
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@map("notifications")
 }

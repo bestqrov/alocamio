@@ -58,7 +58,17 @@ export type AuditAction =
   | 'admin.pricing.deactivated'
   | 'voice.created'
   | 'voice.confirmed'
-  | 'voice.discarded';
+  | 'voice.discarded'
+  | 'booking.pickup_started'
+  | 'booking.picked_up'
+  | 'booking.delivered'
+  | 'booking.completed'
+  | 'booking.cancelled'
+  | 'booking.payment_reported'
+  | 'dispute.opened'
+  | 'dispute.attachment_added'
+  | 'dispute.resolved'
+  | 'review.created';
 
 export interface AuditEntry {
   action: AuditAction;

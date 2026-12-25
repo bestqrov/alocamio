@@ -1,3 +1,4 @@
+import type { DisputeReason } from '@alocamio/shared/constants';
 import type { CargoCategory, LoadingResponsibility, QuantityUnit, RequestStatus, VehicleCategory as VC } from '@alocamio/shared/constants';
 import type { FitNote, PublishProblem } from '@alocamio/shared/rules';
 import type { CompanyMemberRole, VehicleCategory, VehicleDocumentType, VerificationStatus } from '@alocamio/shared/constants';
@@ -223,6 +224,8 @@ export interface OfferEventView {
 
 export interface OfferView {
   id: string;
+  /** Customer view only: the offering party's rating from completed transports. */
+  rating?: { average: number | null; count: number };
   status: OfferStatus;
   priceCentimes: number;
   currency: 'MAD';
@@ -248,7 +251,20 @@ export interface OfferList {
 
 export interface BookingView {
   id: string;
-  as: 'customer' | 'carrier' | 'staff';
+  as: 'customer' | 'carrier' | 'driver' | 'staff';
+  paymentMethod: 'CASH' | 'TRANSFER' | 'OTHER' | null;
+  paymentReportedAt: string | null;
+  pickupStartedAt: string | null;
+  pickedUpAt: string | null;
+  deliveredAt: string | null;
+  deliveryNote: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  cancelledBy: 'customer' | 'carrier' | 'platform' | null;
+  timeline: { from: RequestStatus | null; to: RequestStatus; reason: string | null; at: string; by: 'customer' | 'carrier' | 'platform' }[];
+  reviews: { byCustomer: ReviewView | null; byCarrier: ReviewView | null };
+  disputes: { id: string; status: 'OPEN' | 'RESOLVED'; reason: DisputeReason; outcome: RequestStatus | null; openedBySide: 'CUSTOMER' | 'CARRIER'; createdAt: string }[];
   agreedPriceCentimes: number;
   currency: 'MAD';
   paymentStatus: 'NOT_REQUIRED' | 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED' | 'DISPUTED' | 'CASH_REPORTED';
@@ -262,7 +278,7 @@ export interface BookingView {
 
 export interface BookingSummary {
   id: string;
-  as: 'customer' | 'carrier' | 'staff';
+  as: 'customer' | 'carrier' | 'driver' | 'staff';
   agreedPriceCentimes: number;
   status: RequestStatus;
   pickupCity: City | null;
@@ -352,4 +368,72 @@ export interface VoiceConfig {
   audioRetentionHours: number;
   maxSeconds: number;
   maxBytes: number;
+}
+
+// Phase 7: delivery, disputes, ratings, notifications, admin
+
+export interface ReviewView {
+  authorSide: 'CUSTOMER' | 'CARRIER';
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface DisputeView {
+  id: string;
+  bookingId: string;
+  openedBySide: 'CUSTOMER' | 'CARRIER';
+  openedByMe: boolean;
+  reason: DisputeReason;
+  description: string;
+  previousStatus: RequestStatus;
+  status: 'OPEN' | 'RESOLVED';
+  outcome: RequestStatus | null;
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  attachments: { id: string; mine: boolean; url: string; createdAt: string }[];
+}
+
+export interface NotificationItem {
+  id: string;
+  type: string;
+  data: Record<string, string | number | boolean | null>;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminStats {
+  users: { total: number; byRole: Record<string, number> };
+  requests: Record<string, number>;
+  offers: Record<string, number>;
+  bookings: { total: number; completed: number; completedValueCentimes: number };
+  payments: Record<string, number>;
+  disputes: Record<string, number>;
+  pilot: { publishedRequests: number; withOffer: number; avgHoursToFirstOffer: number | null };
+  pendingVerifications: { carriers: number; companies: number; vehicles: number; vehicleDocuments: number; accountDocuments: number };
+}
+
+export interface AdminDisputeRow {
+  id: string;
+  bookingId: string;
+  reason: DisputeReason;
+  status: 'OPEN' | 'RESOLVED';
+  outcome: RequestStatus | null;
+  openedBySide: 'CUSTOMER' | 'CARRIER';
+  createdAt: string;
+  route: { from: City | null; to: City | null };
+  agreedPriceCentimes: number;
+}
+
+export interface AdminBookingRow {
+  id: string;
+  status: RequestStatus;
+  route: { from: City | null; to: City | null };
+  pickupDate: string | null;
+  agreedPriceCentimes: number;
+  paymentStatus: BookingView['paymentStatus'];
+  customer: string;
+  carrier: string;
+  createdAt: string;
 }
