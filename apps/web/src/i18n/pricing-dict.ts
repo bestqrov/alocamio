@@ -1,0 +1,103 @@
+// Phase 5 texts (reference price, matching). Merged into the main dictionaries.
+
+export const pricingAr = {
+  estimate: {
+    title: 'السعر المرجعي التقديري',
+    range: 'بين {min} و {max}',
+    suggested: 'المقترح',
+    note: 'سعر تقديري فقط. الناقل حر في تقديم عرض مختلف وأنت تختار.',
+    unavailable: 'يتطلب عرضاً من الناقل',
+    version: 'قواعد التسعير رقم {n}',
+    factorsTitle: 'كيف حُسب',
+    reasons: {
+      no_pricing_rules: 'لا توجد قواعد تسعير معتمدة بعد.',
+      distance_unknown: 'المسافة غير معروفة.',
+      no_vehicle_class: 'الحمولة أكبر من أصناف المركبات المعتادة.',
+      category_not_priced: 'لا يوجد سعر مرجعي لهذا الصنف من المركبات.',
+      weight_unknown: 'أضف وزن السلع.',
+    },
+    factors: {
+      distance: 'المسافة ~{road} كلم على الطريق ({straight} كلم مباشرة)',
+      vehicle_category: 'صنف المركبة: {category}',
+      vehicle_category_suggested: 'صنف مقترح: {category}',
+      refrigeration: 'تبريد +{p}%',
+      fragile: 'سلع قابلة للكسر +{p}%',
+      special_handling: 'عناية خاصة +{p}%',
+      cargo_category: 'نوع السلعة +{p}%',
+      urgent: 'موعد قريب +{p}%',
+      loading: 'التحميل +{amount}',
+      unloading: 'التفريغ +{amount}',
+      minimum_fare: 'الحد الأدنى للسعر',
+      tolls_not_included: 'لا يشمل الطريق السيار والرسوم',
+    },
+  },
+  matching: {
+    forRequest: 'ناقلون يمرون بمسارك',
+    forRequestHint: 'رحلات معلنة تمر بمكان التحميل والتسليم. المطابقة ليست ضماناً لقبول الناقل.',
+    noneForRequest: 'لا توجد رحلات معلنة على مسارك الآن.',
+    forTrip: 'طلبات على مسار هذه الرحلة',
+    showMatches: 'الطلبات المناسبة',
+    hideMatches: 'إخفاء',
+    noneForTrip: 'لا توجد طلبات مناسبة لهذه الرحلة الآن.',
+    reasons: {
+      on_route: 'على المسار (≈{pickup} كلم من الانطلاق، ≈{dropoff} كلم من الوجهة)',
+      dates_compatible: 'التاريخ مناسب',
+      capacity_available: 'السعة: {available} كلغ متاحة لـ {load} كلغ',
+      vehicle_fits: 'المركبة مناسبة',
+      category_accepted: 'نوع السلعة مقبول',
+      return_trip: 'رحلة عودة',
+    },
+  },
+};
+
+export type PricingDictionary = typeof pricingAr;
+
+export const pricingFr: PricingDictionary = {
+  estimate: {
+    title: 'Prix de référence estimé',
+    range: 'Entre {min} et {max}',
+    suggested: 'Suggéré',
+    note: 'Simple estimation. Le transporteur reste libre de proposer un autre prix, et vous choisissez.',
+    unavailable: 'Nécessite une offre de transporteur',
+    version: 'Règles de prix n° {n}',
+    factorsTitle: 'Comment c’est calculé',
+    reasons: {
+      no_pricing_rules: 'Aucune règle de prix n’est encore validée.',
+      distance_unknown: 'Distance inconnue.',
+      no_vehicle_class: 'Le chargement dépasse les classes de véhicules habituelles.',
+      category_not_priced: 'Pas de prix de référence pour cette classe de véhicule.',
+      weight_unknown: 'Indiquez le poids des marchandises.',
+    },
+    factors: {
+      distance: 'Distance ~{road} km par la route ({straight} km à vol d’oiseau)',
+      vehicle_category: 'Classe de véhicule : {category}',
+      vehicle_category_suggested: 'Classe suggérée : {category}',
+      refrigeration: 'Froid +{p} %',
+      fragile: 'Fragile +{p} %',
+      special_handling: 'Précautions particulières +{p} %',
+      cargo_category: 'Type de marchandise +{p} %',
+      urgent: 'Date proche +{p} %',
+      loading: 'Chargement +{amount}',
+      unloading: 'Déchargement +{amount}',
+      minimum_fare: 'Tarif minimum',
+      tolls_not_included: 'Autoroute et frais non inclus',
+    },
+  },
+  matching: {
+    forRequest: 'Transporteurs sur votre trajet',
+    forRequestHint: 'Trajets annoncés qui passent par vos lieux de chargement et de livraison. Une correspondance ne garantit pas que le transporteur accepte.',
+    noneForRequest: 'Aucun trajet annoncé sur votre itinéraire pour le moment.',
+    forTrip: 'Demandes sur le trajet',
+    showMatches: 'Demandes compatibles',
+    hideMatches: 'Masquer',
+    noneForTrip: 'Aucune demande compatible avec ce trajet pour le moment.',
+    reasons: {
+      on_route: 'Sur le trajet (≈{pickup} km du départ, ≈{dropoff} km de l’arrivée)',
+      dates_compatible: 'Dates compatibles',
+      capacity_available: 'Capacité : {available} kg libres pour {load} kg',
+      vehicle_fits: 'Véhicule adapté',
+      category_accepted: 'Marchandise acceptée',
+      return_trip: 'Trajet retour',
+    },
+  },
+};

@@ -189,3 +189,137 @@ export function tripProblems(trip: TripLike, load: { pickupDate: string; flexibl
   if (!datesOverlap(trip.departureDate, trip.flexibleDays, load.pickupDate, load.flexibleDays)) p.push('trip_date_mismatch');
   return p;
 }
+
+// ---------------------------------------------------------------------------
+// Reference price (spec §7). Rules-based and set by an admin. No market price is invented: without rules or
+// without enough data the answer is "needs a carrier's offer". All arithmetic is integer centimes.
+// ---------------------------------------------------------------------------
+
+export interface CategoryRate {
+  baseCentimes: number;
+  perKmCentimes: number;
+  minCentimes: number;
+}
+
+export interface PricingConfig {
+  /** Road distance ≈ straight-line distance × roadFactor (no road routing in the MVP). */
+  roadFactor: number;
+  /** The shown range is suggested ± spreadPercent. */
+  spreadPercent: number;
+  categories: Partial<Record<string, CategoryRate>>;
+  refrigerationPercent: number;
+  fragilePercent: number;
+  specialHandlingPercent: number;
+  /** Extra percentage per cargo category (the highest one among the items applies). */
+  cargoCategoryPercent: Partial<Record<string, number>>;
+  loadingFeeCentimes: number;
+  unloadingFeeCentimes: number;
+  urgentPercent: number;
+  /** A pickup within this many hours is "urgent". */
+  urgentWithinHours: number;
+}
+
+export interface PriceInput {
+  distanceKm: number | null;
+  preferredVehicleCategory: string | null;
+  totalWeightKg: number;
+  items: readonly { category: string; fragile: boolean; requiresRefrigeration: boolean; specialHandling?: string | null }[];
+  needsLoading: boolean;
+  needsUnloading: boolean;
+  loadingBy: string | null;
+  pickupDate: string | null;
+}
+
+export type PriceFactor =
+  | { code: 'distance'; roadKm: number; straightKm: number }
+  | { code: 'vehicle_category'; category: string; suggested: boolean }
+  | { code: 'refrigeration' | 'fragile' | 'special_handling' | 'cargo_category' | 'urgent'; percent: number }
+  | { code: 'loading' | 'unloading'; centimes: number }
+  | { code: 'minimum_fare' }
+  | { code: 'tolls_not_included' };
+
+export type PriceEstimate =
+  | { available: true; currency: 'MAD'; suggestedCentimes: number; minCentimes: number; maxCentimes: number; factors: PriceFactor[]; isEstimate: true }
+  | { available: false; reason: 'no_pricing_rules' | 'distance_unknown' | 'no_vehicle_class' | 'category_not_priced' | 'weight_unknown' };
+
+/** Order in which vehicle classes are suggested when the customer did not choose one. */
+const SUGGEST_ORDER = ['TRIPORTEUR', 'SMALL_UTILITY', 'PICKUP', 'FOURGON', 'CAMIONNETTE', 'TRUCK'];
+
+const pct = (v: number, p: number) => Math.round((v * (100 + p)) / 100);
+const round10Mad = (c: number) => Math.max(1000, Math.round(c / 1000) * 1000);
+
+export function estimatePrice(
+  config: PricingConfig | null,
+  input: PriceInput,
+  typicalMaxKg: Readonly<Record<string, number>>,
+  now = new Date(),
+): PriceEstimate {
+  if (!config) return { available: false, reason: 'no_pricing_rules' };
+  if (input.distanceKm == null) return { available: false, reason: 'distance_unknown' };
+  if (input.totalWeightKg <= 0) return { available: false, reason: 'weight_unknown' };
+
+  const cold = input.items.some((i) => i.requiresRefrigeration);
+  let category = input.preferredVehicleCategory;
+  const suggested = !category;
+  if (!category) {
+    // Smallest class that can carry the weight and that the admin has priced.
+    const fitting = cold ? ['REFRIGERATED_TRUCK'] : SUGGEST_ORDER;
+    const candidates = fitting.filter((c) => (typicalMaxKg[c] ?? 0) >= input.totalWeightKg);
+    if (!candidates.length) return { available: false, reason: 'no_vehicle_class' };
+    category = candidates.find((c) => config.categories[c]) ?? null;
+    if (!category) return { available: false, reason: 'category_not_priced' };
+  }
+  const rate = config.categories[category];
+  if (!rate) return { available: false, reason: 'category_not_priced' };
+
+  const factors: PriceFactor[] = [];
+  const roadKm = Math.round(input.distanceKm * config.roadFactor);
+  factors.push({ code: 'distance', roadKm, straightKm: input.distanceKm });
+  factors.push({ code: 'vehicle_category', category, suggested });
+
+  let price = rate.baseCentimes + rate.perKmCentimes * roadKm;
+  if (price < rate.minCentimes) {
+    price = rate.minCentimes;
+    factors.push({ code: 'minimum_fare' });
+  }
+
+  const percent: [PriceFactor['code'], number, boolean][] = [
+    ['refrigeration', config.refrigerationPercent, cold],
+    ['fragile', config.fragilePercent, input.items.some((i) => i.fragile)],
+    ['special_handling', config.specialHandlingPercent, input.items.some((i) => !!i.specialHandling)],
+  ];
+  const cargoPct = Math.max(0, ...input.items.map((i) => config.cargoCategoryPercent[i.category] ?? 0));
+  percent.push(['cargo_category', cargoPct, cargoPct > 0]);
+  if (input.pickupDate) {
+    const hoursAway = (Date.parse(`${input.pickupDate}T12:00:00Z`) - now.getTime()) / 3_600_000;
+    percent.push(['urgent', config.urgentPercent, hoursAway <= config.urgentWithinHours]);
+  }
+  for (const [code, p, applies] of percent) {
+    if (applies && p > 0) {
+      price = pct(price, p);
+      factors.push({ code, percent: p } as PriceFactor);
+    }
+  }
+
+  const carrierHandles = input.loadingBy === 'CARRIER' || input.loadingBy === 'SHARED';
+  if (input.needsLoading && carrierHandles && config.loadingFeeCentimes > 0) {
+    price += config.loadingFeeCentimes;
+    factors.push({ code: 'loading', centimes: config.loadingFeeCentimes });
+  }
+  if (input.needsUnloading && carrierHandles && config.unloadingFeeCentimes > 0) {
+    price += config.unloadingFeeCentimes;
+    factors.push({ code: 'unloading', centimes: config.unloadingFeeCentimes });
+  }
+  factors.push({ code: 'tolls_not_included' });
+
+  const suggestedCentimes = round10Mad(price);
+  return {
+    available: true,
+    currency: 'MAD',
+    suggestedCentimes,
+    minCentimes: round10Mad(pct(suggestedCentimes, -config.spreadPercent)),
+    maxCentimes: round10Mad(pct(suggestedCentimes, config.spreadPercent)),
+    factors,
+    isEstimate: true,
+  };
+}

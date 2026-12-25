@@ -52,7 +52,10 @@ export type AuditAction =
   | 'offer.withdrawn'
   | 'offer.rejected'
   | 'offer.countered'
-  | 'offer.accepted';
+  | 'offer.accepted'
+  | 'admin.pricing.created'
+  | 'admin.pricing.activated'
+  | 'admin.pricing.deactivated';
 
 export interface AuditEntry {
   action: AuditAction;

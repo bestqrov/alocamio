@@ -17,10 +17,11 @@ import { StorageService } from '../storage/storage.service';
 import { MANAGER_ROLES } from '../companies/membership.service';
 import { RequestStateService } from './request-state.service';
 import { closePendingOffers } from './close-offers';
+import { PricingService, priceInput, type EstimateView } from '../pricing/pricing.service';
 
-type FullRequest = TransportRequest & { items: CargoItem[]; media: MediaAsset[]; pickupCity: City | null; dropoffCity: City | null };
+export type FullRequest = TransportRequest & { items: CargoItem[]; media: MediaAsset[]; pickupCity: City | null; dropoffCity: City | null };
 
-const FULL_INCLUDE = {
+export const FULL_INCLUDE = {
   items: { orderBy: { position: 'asc' } },
   media: { orderBy: { createdAt: 'asc' } },
   pickupCity: true,
@@ -108,6 +109,7 @@ export class RequestsService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly state: RequestStateService,
+    private readonly pricing: PricingService,
   ) {}
 
   private cityCache: City[] | null = null;
@@ -183,7 +185,7 @@ export class RequestsService {
    * What a carrier sees before any booking: route by city, dates, load and media.
    * No customer identity, no street address, no coordinates, and contact details are removed from notes.
    */
-  private carrierView(r: FullRequest) {
+  carrierView(r: FullRequest) {
     return {
       id: r.id,
       status: r.status,
@@ -274,6 +276,8 @@ export class RequestsService {
         actorId: user.id,
         data: { publishedAt: new Date(), distanceKm },
       });
+      // The reference price shown to both sides is stored with its rules version and inputs.
+      await this.pricing.record(tx, id, priceInput(current, distanceKm));
       await this.audit.log({ action: 'request.published', actorId: user.id, entityType: 'request', entityId: id, metadata: { distanceKm }, ip }, tx);
       return this.loadFull(tx, id);
     });
@@ -281,7 +285,7 @@ export class RequestsService {
   }
 
   /** Straight-line distance (PostGIS geography), from exact pins when given, else city centres. */
-  private async distanceKm(tx: Prisma.TransactionClient, r: FullRequest): Promise<number | null> {
+  async distanceKm(tx: Prisma.TransactionClient | PrismaService, r: FullRequest): Promise<number | null> {
     const from = r.pickupLat != null && r.pickupLng != null ? { lat: r.pickupLat, lng: r.pickupLng } : r.pickupCity;
     const to = r.dropoffLat != null && r.dropoffLng != null ? { lat: r.dropoffLat, lng: r.dropoffLng } : r.dropoffCity;
     if (!from || !to) return null;
@@ -386,7 +390,7 @@ export class RequestsService {
       .map(({ v, fit }) => ({ vehicleId: v.id, plateNumber: v.plateNumber, category: v.category, loadPercent: fit.loadPercent, notes: fit.notes }));
   }
 
-  private isOpenAndCurrent(r: TransportRequest, today: string): boolean {
+  isOpenAndCurrent(r: TransportRequest, today: string): boolean {
     const date = fromDate(r.pickupDate);
     return (OPEN_REQUEST_STATUSES as readonly string[]).includes(r.status) && !!date && addDays(date, r.flexibleDays) >= today;
   }
@@ -429,13 +433,26 @@ export class RequestsService {
     const r = await this.loadFull(this.prisma, id).catch(() => null);
     if (!r) throw new NotFoundException('request_not_found');
     if (r.customerId === user.id || user.roles.includes('ADMIN') || user.roles.includes('SUPPORT')) {
-      return { view: 'owner' as const, ...this.ownerView(r) };
+      return { view: 'owner' as const, ...this.ownerView(r), estimate: await this.estimateOf(r) };
     }
     if (this.isOpenAndCurrent(r, moroccoToday())) {
       const fits = this.fits(await this.eligibleVehicles(user), r);
-      if (fits.length) return { view: 'carrier' as const, ...this.carrierView(r), fits };
+      if (fits.length) return { view: 'carrier' as const, ...this.carrierView(r), fits, estimate: await this.pricing.latest(r.id) };
     }
     throw new NotFoundException('request_not_found');
+  }
+
+  /** Drafts get a live preview; published requests show the price stored at publish time. */
+  private async estimateOf(r: FullRequest): Promise<EstimateView | null> {
+    if (r.status !== 'DRAFT') return this.pricing.latest(r.id);
+    if (!r.pickupCityId || !r.dropoffCityId || r.items.length === 0) return null;
+    return this.pricing.estimate(priceInput(r, await this.distanceKm(this.prisma, r)));
+  }
+
+  async estimate(user: AuthUser, id: string): Promise<EstimateView | null> {
+    const r = await this.loadFull(this.prisma, id).catch(() => null);
+    if (!r || (r.customerId !== user.id && !user.roles.includes('ADMIN') && !user.roles.includes('SUPPORT'))) throw new NotFoundException('request_not_found');
+    return this.estimateOf(r);
   }
 
   async adminList(p: Pagination & { status?: RequestStatus }) {

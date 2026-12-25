@@ -460,3 +460,18 @@ fieldset.card > legend.big {
   background: #f1f1f1;
   color: var(--muted);
 }
+
+/* Phase 5 — estimate & matching */
+.estimate .big {
+  color: var(--green);
+}
+
+.tags li.tag {
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+ul.tags {
+  margin: 0;
+  padding: 0;
+}

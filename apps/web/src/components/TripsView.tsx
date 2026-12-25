@@ -10,6 +10,7 @@ import type { City, Page, Trip, Vehicle } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { cityLabel } from './RequestsList';
+import { TripMatches } from './MatchesPanel';
 
 /** Announce trips (including return trips) with spare capacity, and manage them. */
 export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
@@ -19,6 +20,7 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
   const { data: cities } = useLoad<City[]>('/cities', locale);
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
+  const [matchesFor, setMatchesFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const verified = (vehicles?.items ?? []).filter((v) => v.status === 'VERIFIED');
@@ -178,10 +180,16 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
             </p>
             {trip.acceptedCategories.length > 0 && <p className="muted">{trip.acceptedCategories.map((c) => t.cargoCategories[c]).join(', ')}</p>}
             {trip.status === 'OPEN' && cancelling !== trip.id && (
-              <button className="button small danger" type="button" onClick={() => setCancelling(trip.id)}>
-                {tr.cancel}
-              </button>
+              <div className="row-actions">
+                <button className="button small primary" type="button" onClick={() => setMatchesFor(matchesFor === trip.id ? null : trip.id)}>
+                  {matchesFor === trip.id ? t.matching.hideMatches : t.matching.showMatches}
+                </button>
+                <button className="button small danger" type="button" onClick={() => setCancelling(trip.id)}>
+                  {tr.cancel}
+                </button>
+              </div>
             )}
+            {matchesFor === trip.id && <TripMatches locale={locale} t={t} tripId={trip.id} />}
             {cancelling === trip.id && (
               <form className="form" onSubmit={(e) => cancel(e, trip.id)}>
                 <label>

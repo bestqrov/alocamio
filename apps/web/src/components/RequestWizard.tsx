@@ -18,10 +18,11 @@ import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api, ApiError } from '@/lib/api';
 import { clearDraft, readDraft, syncDraft, writeDraft, type LocalDraft } from '@/lib/request-draft';
-import type { City, OwnerRequest, RequestMedia } from '@/lib/types';
+import type { City, Estimate, OwnerRequest, RequestMedia } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { MediaGallery } from './MediaGallery';
+import { EstimateCard } from './EstimateCard';
 
 type Item = CargoItemInput;
 
@@ -135,6 +136,10 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
   }, [sync]);
+
+  // Reference price of the saved draft, refreshed after each sync.
+  const estimatePath = local?.step === 4 && local.requestId && !local.dirty ? `/requests/${local.requestId}/estimate?at=${encodeURIComponent(local.updatedAt)}` : null;
+  const { data: estimate } = useLoad<Estimate | null>(estimatePath, locale);
 
   const draft = local?.draft;
   const items = draft?.items ?? [];
@@ -434,6 +439,8 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
       {step === 4 && (
         <section className="card stack">
           <h2>{r.review}</h2>
+          {local.dirty && <p className="muted">{r.pendingSync}</p>}
+          <EstimateCard locale={locale} t={t} estimate={estimate} />
           {problems.length ? (
             <ul className="problems">
               {problems.map((p) => (
@@ -478,6 +485,8 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
             onClick={async () => {
               // Photos need the draft to exist on the server.
               if (step === 2 && !local.requestId && !(await sync())) return;
+              // The review shows the reference price of what the server has, so send pending edits first.
+              if (step === 3 && local.dirty) await sync();
               setStep(step + 1);
             }}
           >

@@ -14,6 +14,8 @@ import { MediaGallery } from './MediaGallery';
 import { cityLabel } from './RequestsList';
 import { OffersPanel } from './OffersPanel';
 import { CarrierOfferPanel } from './CarrierOfferPanel';
+import { EstimateCard } from './EstimateCard';
+import { RequestMatches } from './MatchesPanel';
 
 const CANCELLABLE = ['DRAFT', 'PUBLISHED', 'OFFERS_RECEIVED', 'NEGOTIATING'];
 
@@ -152,6 +154,9 @@ export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           </p>
         )}
       </section>
+
+      <EstimateCard locale={locale} t={t} estimate={data.estimate} />
+      {owner && CANCELLABLE.includes(owner.status) && owner.status !== 'DRAFT' && <RequestMatches locale={locale} t={t} requestId={owner.id} />}
 
       {data.view === 'carrier' && (
         <section className="card">

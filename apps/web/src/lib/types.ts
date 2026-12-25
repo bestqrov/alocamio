@@ -147,6 +147,7 @@ interface RequestCommon {
 
 export interface OwnerRequest extends RequestCommon {
   view: 'owner';
+  estimate?: Estimate | null;
   pickupCityId: number | null;
   pickupAddress: string | null;
   pickupLat: number | null;
@@ -163,6 +164,7 @@ export interface OwnerRequest extends RequestCommon {
 
 export interface CarrierRequest extends RequestCommon {
   view: 'carrier';
+  estimate?: Estimate | null;
   fits: Fit[];
 }
 
@@ -268,4 +270,45 @@ export interface BookingSummary {
   pickupDate: string | null;
   counterpart: string;
   createdAt: string;
+}
+
+// Phase 5 — pricing & matching
+export type EstimateFactor =
+  | { code: 'distance'; roadKm: number; straightKm: number }
+  | { code: 'vehicle_category'; category: VC; suggested: boolean }
+  | { code: 'refrigeration' | 'fragile' | 'special_handling' | 'cargo_category' | 'urgent'; percent: number }
+  | { code: 'loading' | 'unloading'; centimes: number }
+  | { code: 'minimum_fare' | 'tolls_not_included' };
+
+export interface Estimate {
+  available: boolean;
+  reason?: 'no_pricing_rules' | 'distance_unknown' | 'no_vehicle_class' | 'category_not_priced' | 'weight_unknown' | null;
+  suggestedCentimes?: number | null;
+  minCentimes?: number | null;
+  maxCentimes?: number | null;
+  factors?: EstimateFactor[] | null;
+  pricingVersion?: number | null;
+}
+
+export type MatchReason =
+  | { code: 'on_route'; pickupOffKm: number; dropoffOffKm: number }
+  | { code: 'capacity_available'; availableKg: number; loadKg: number }
+  | { code: 'vehicle_fits'; notes: FitNote[] }
+  | { code: 'dates_compatible' | 'category_accepted' | 'return_trip' };
+
+export interface RequestMatch {
+  tripId: string;
+  carrier: { kind: 'carrier' | 'company'; name: string; verified: boolean };
+  vehicle: { category: VC; refrigerated: boolean };
+  origin: City;
+  destination: City;
+  departureDate: string;
+  flexibleDays: number;
+  isReturn: boolean;
+  reasons: MatchReason[];
+}
+
+export interface TripMatch {
+  request: FeedItem;
+  reasons: MatchReason[];
 }

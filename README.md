@@ -25,6 +25,13 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
   - The customer compares offers, proposes another price or rejects one. Every step is a new offer event, so the negotiation history is never rewritten.
   - Accepting needs an explicit confirmation and books exactly one offer, even under concurrent requests. Three things guarantee it: a row lock on the request, conditional updates, and unique constraints on the booking. The other offers are closed and any trip capacity is reserved without ever going over.
   - Only after booking do the two parties see each other's phone number and the exact addresses. Payment is direct between them, and the platform never claims to have received money.
+- **Phase 5 (Pricing & Matching)** is done:
+  - The reference price comes from a rules engine set by an admin. Rules are versioned, append-only, and only one is active at a time. The estimate shows a range, a suggested price and every factor that went into it.
+  - No market prices are invented. Without active rules, or when data is missing, the answer is "needs a carrier's offer", with the reason.
+  - The estimate shown at publish time is stored with its rules version and inputs.
+  - Return and trip matching is deterministic and uses PostGIS. The pickup and drop-off must both be within `MATCH_CORRIDOR_KM` of the trip's route and in its direction of travel. The dates, the remaining capacity, the accepted cargo and the vehicle must also fit.
+  - Every match is shown with its reasons. Off-route distances are rounded to 5 km, so a match never pinpoints an address. Carriers see the matching requests per trip, and customers see the verified carriers passing by.
+  - Phase 7 will add an admin screen for pricing rules. Until then, rules are managed through `/api/v1/admin/pricing-rules`.
 
 ## Layout
 

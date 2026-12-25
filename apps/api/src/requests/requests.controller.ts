@@ -70,6 +70,12 @@ export class RequestsController {
     return this.requests.get(me, id);
   }
 
+  /** Reference price (spec §7): an estimate, or the reason one cannot be given. */
+  @Get(':id/estimate')
+  estimate(@Param('id', uuid) id: string, @CurrentUser() me: AuthUser) {
+    return this.requests.estimate(me, id);
+  }
+
   @Put(':id')
   update(@Param('id', uuid) id: string, @Body(draft) body: RequestDraft, @CurrentUser() me: AuthUser, @Req() req: Request) {
     return this.requests.update(me, ip(req), id, body);

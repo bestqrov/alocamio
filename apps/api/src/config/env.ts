@@ -29,6 +29,8 @@ const envSchema = z.object({
   /** Signs short-lived download URLs for private files. Must differ from JWT_ACCESS_SECRET. */
   STORAGE_SIGNING_SECRET: z.string().min(32, 'STORAGE_SIGNING_SECRET must be at least 32 characters'),
   SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  /** How far (km) a request's pickup and drop-off may be from a trip's straight route to count as "on the way". */
+  MATCH_CORRIDOR_KM: z.coerce.number().int().min(1).max(200).default(30),
 });
 
 export type Env = Omit<z.output<typeof envSchema>, 'COOKIE_SECURE' | 'ENABLE_SWAGGER'> & {

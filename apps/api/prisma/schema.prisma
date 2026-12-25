@@ -457,6 +457,7 @@ model TransportRequest {
   events      RequestStatusEvent[]
   offers      Offer[]
   booking     Booking?
+  pricing     PricingCalculation[]
 
   @@index([customerId, createdAt])
   @@index([status, pickupDate])
@@ -696,4 +697,47 @@ model Booking {
   @@index([carrierUserId, createdAt])
   @@index([companyId, createdAt])
   @@map("bookings")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5 — pricing
+// ---------------------------------------------------------------------------
+
+/// Admin-defined, versioned pricing rules. At most one is active (partial unique index). Never edited in place.
+model PricingRuleSet {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  version     Int       @unique
+  config      Json
+  notes       String?   @db.VarChar(500)
+  active      Boolean   @default(false)
+  createdById String    @map("created_by_id") @db.Uuid
+  activatedAt DateTime? @map("activated_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  calculations PricingCalculation[]
+
+  @@map("pricing_rule_sets")
+}
+
+/// A reference price computed for a request (stored at publish time), with its inputs and factors for audit.
+model PricingCalculation {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  requestId         String   @map("request_id") @db.Uuid
+  ruleSetId         String?  @map("rule_set_id") @db.Uuid
+  pricingVersion    Int?     @map("pricing_version")
+  available         Boolean
+  reason            String?  @db.VarChar(40)
+  suggestedCentimes Int?     @map("suggested_centimes")
+  minCentimes       Int?     @map("min_centimes")
+  maxCentimes       Int?     @map("max_centimes")
+  currency          String   @default("MAD") @db.Char(3)
+  factors           Json?
+  inputs            Json
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request TransportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  ruleSet PricingRuleSet?  @relation(fields: [ruleSetId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+  @@map("pricing_calculations")
 }
