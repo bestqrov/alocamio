@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CarrierProfileInput, Pagination, ReviewDecision } from '@alocamio/shared';
 import type { VerificationStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -53,6 +53,10 @@ export class CarriersService {
     return this.prisma.$transaction(async (tx) => {
       if (!(await tx.carrierProfile.findUnique({ where: { userId }, select: { userId: true } }))) {
         throw new NotFoundException('carrier_profile_not_found');
+      }
+      if (decision.decision === 'approve') {
+        const license = await tx.accountDocument.count({ where: { userId, type: 'DRIVING_LICENSE', status: 'APPROVED' } });
+        if (license === 0) throw new ConflictException('driving_license_required');
       }
       const profile = await tx.carrierProfile.update({
         where: { userId },

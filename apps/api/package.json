@@ -16,7 +16,8 @@
     "pretest": "prisma generate",
     "test": "jest --config jest.config.js",
     "pretest:integration": "prisma generate",
-    "test:integration": "jest --config test/jest-integration.config.js --runInBand"
+    "test:integration": "jest --config test/jest-integration.config.js --runInBand",
+    "db:postgis": "node scripts/install-postgis-windows.mjs"
   },
   "dependencies": {
     "@alocamio/shared": "0.1.0",

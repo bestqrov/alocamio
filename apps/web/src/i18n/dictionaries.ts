@@ -97,6 +97,11 @@ const ar = {
     TECHNICAL_INSPECTION: 'الفحص التقني',
     TRANSPORT_AUTHORIZATION: 'رخصة النقل',
     OTHER: 'وثيقة أخرى',
+    DRIVING_LICENSE: 'رخصة السياقة',
+    PROFESSIONAL_CARD: 'البطاقة المهنية',
+    COMMERCIAL_REGISTER: 'السجل التجاري',
+    ICE_CERTIFICATE: 'شهادة ICE',
+    TRANSPORT_LICENSE: 'رخصة/اعتماد النقل',
   },
   docStatus: { PENDING: 'قيد المراجعة', APPROVED: 'مقبولة', REJECTED: 'مرفوضة' },
   companies: {
@@ -254,6 +259,11 @@ const fr: Dictionary = {
     TECHNICAL_INSPECTION: 'Visite technique',
     TRANSPORT_AUTHORIZATION: 'Autorisation de transport',
     OTHER: 'Autre document',
+    DRIVING_LICENSE: 'Permis de conduire',
+    PROFESSIONAL_CARD: 'Carte professionnelle',
+    COMMERCIAL_REGISTER: 'Registre de commerce',
+    ICE_CERTIFICATE: 'Attestation ICE',
+    TRANSPORT_LICENSE: 'Agrément de transport',
   },
   docStatus: { PENDING: 'En cours d’examen', APPROVED: 'Accepté', REJECTED: 'Refusé' },
   companies: {

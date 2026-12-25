@@ -32,7 +32,11 @@ export type AuditAction =
   | 'vehicle.document.uploaded'
   | 'vehicle.document.deleted'
   | 'vehicle.document.accessed'
-  | 'admin.document.reviewed';
+  | 'admin.document.reviewed'
+  | 'account.document.uploaded'
+  | 'account.document.deleted'
+  | 'account.document.accessed'
+  | 'admin.account_document.reviewed';
 
 export interface AuditEntry {
   action: AuditAction;

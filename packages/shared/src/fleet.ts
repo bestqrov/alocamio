@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { phoneField } from './auth';
 import {
+  CARRIER_DOCUMENT_TYPES,
+  COMPANY_DOCUMENT_TYPES,
   COMPANY_MEMBER_ROLES,
   VEHICLE_CATEGORIES,
   VEHICLE_DOCUMENT_TYPES,
@@ -177,3 +179,10 @@ export const reviewDecisionSchema = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('reject'), reason: z.string().trim().min(3).max(500) }).strict(),
 ]);
 export type ReviewDecision = z.output<typeof reviewDecisionSchema>;
+
+export const uploadCarrierDocumentSchema = z
+  .object({ type: z.enum(CARRIER_DOCUMENT_TYPES), expiresOn: z.iso.date().optional() })
+  .strict();
+export const uploadCompanyDocumentSchema = z
+  .object({ type: z.enum(COMPANY_DOCUMENT_TYPES), expiresOn: z.iso.date().optional() })
+  .strict();

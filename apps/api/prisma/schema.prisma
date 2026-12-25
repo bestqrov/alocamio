@@ -54,6 +54,7 @@ model User {
   ownedVehicles    Vehicle[]         @relation("VehicleOwner")
   assignedVehicles Vehicle[]         @relation("VehicleDriver")
   uploadedDocs     VehicleDocument[] @relation("DocUploader")
+  accountDocs      AccountDocument[] @relation("AccountDocOwner")
 
   @@index([status])
   @@index([createdAt])
@@ -204,8 +205,9 @@ model Company {
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  members  CompanyMember[]
-  vehicles Vehicle[]
+  members   CompanyMember[]
+  vehicles  Vehicle[]
+  documents AccountDocument[]
 
   @@index([status])
   @@index([createdAt])
@@ -293,4 +295,40 @@ model VehicleDocument {
   @@index([status])
   @@index([createdAt])
   @@map("vehicle_documents")
+}
+
+enum AccountDocumentType {
+  DRIVING_LICENSE
+  PROFESSIONAL_CARD
+  COMMERCIAL_REGISTER
+  ICE_CERTIFICATE
+  TRANSPORT_LICENSE
+  OTHER
+}
+
+/// Documents of a carrier (user_id) or of a company (company_id), exactly one: enforced by a CHECK.
+model AccountDocument {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  userId          String?             @map("user_id") @db.Uuid
+  companyId       String?             @map("company_id") @db.Uuid
+  type            AccountDocumentType
+  storageKey      String              @unique @map("storage_key") @db.VarChar(200)
+  mimeType        String              @map("mime_type") @db.VarChar(100)
+  sizeBytes       Int                 @map("size_bytes")
+  sha256          String              @db.Char(64)
+  expiresOn       DateTime?           @map("expires_on") @db.Date
+  status          DocumentStatus      @default(PENDING)
+  rejectionReason String?             @map("rejection_reason") @db.VarChar(500)
+  reviewedAt      DateTime?           @map("reviewed_at") @db.Timestamptz(3)
+  reviewedById    String?             @map("reviewed_by_id") @db.Uuid
+  uploadedById    String              @map("uploaded_by_id") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user    User?    @relation("AccountDocOwner", fields: [userId], references: [id], onDelete: Restrict)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([companyId])
+  @@index([status])
+  @@map("account_documents")
 }

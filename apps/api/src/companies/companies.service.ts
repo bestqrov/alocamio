@@ -178,6 +178,10 @@ export class CompaniesService {
   async review(admin: Actor, companyId: string, decision: ReviewDecision) {
     return this.prisma.$transaction(async (tx) => {
       if (!(await tx.company.findUnique({ where: { id: companyId }, select: { id: true } }))) throw new NotFoundException('company_not_found');
+      if (decision.decision === 'approve') {
+        const register = await tx.accountDocument.count({ where: { companyId, type: 'COMMERCIAL_REGISTER', status: 'APPROVED' } });
+        if (register === 0) throw new ConflictException('commercial_register_required');
+      }
       const company = await tx.company.update({
         where: { id: companyId },
         data:

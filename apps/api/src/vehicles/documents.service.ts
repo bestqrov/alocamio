@@ -1,18 +1,14 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
-import { DOCUMENT_MAX_BYTES, type ReviewDecision } from '@alocamio/shared';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { ReviewDecision } from '@alocamio/shared';
 import type { VehicleDocument, VehicleDocumentType } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StorageService } from '../storage/storage.service';
-import { detectFileType, extensionMatches } from '../storage/file-type';
+import { DocumentUploadService, type UploadedFile } from '../storage/upload.service';
 import { VehicleAccessService } from './vehicle-access.service';
 
-export interface UploadedFile {
-  originalname: string;
-  size: number;
-  buffer: Buffer;
-}
+export type { UploadedFile };
 
 /** What clients see. The storage key and hash stay internal. */
 export function publicDocument(d: VehicleDocument) {
@@ -44,19 +40,13 @@ export class DocumentsService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly access: VehicleAccessService,
+    private readonly uploads: DocumentUploadService,
   ) {}
 
   async upload(user: AuthUser, ip: string | null, vehicleId: string, meta: { type: VehicleDocumentType; expiresOn?: string }, file?: UploadedFile) {
     const vehicle = await this.access.forManage(user, vehicleId);
     if (vehicle.status === 'INACTIVE') throw new ConflictException('vehicle_inactive');
-    if (!file || file.size === 0) throw new BadRequestException('file_required');
-    if (file.size > DOCUMENT_MAX_BYTES) throw new PayloadTooLargeException('file_too_large');
-
-    const detected = detectFileType(file.buffer);
-    if (!detected) throw new BadRequestException('file_type_not_allowed');
-    if (!extensionMatches(file.originalname, detected)) throw new BadRequestException('file_extension_mismatch');
-
-    const stored = await this.storage.put('vehicle-docs', detected.ext, file.buffer);
+    const stored = await this.uploads.store('vehicle-docs', file);
     try {
       return await this.prisma.$transaction(async (tx) => {
         const doc = await tx.vehicleDocument.create({
@@ -64,8 +54,8 @@ export class DocumentsService {
             vehicleId,
             type: meta.type,
             storageKey: stored.key,
-            mimeType: detected.mime,
-            sizeBytes: file.size,
+            mimeType: stored.mime,
+            sizeBytes: stored.size,
             sha256: stored.sha256,
             expiresOn: meta.expiresOn ? new Date(`${meta.expiresOn}T00:00:00Z`) : null,
             uploadedById: user.id,
@@ -78,7 +68,7 @@ export class DocumentsService {
         return publicDocument(doc);
       });
     } catch (e) {
-      await this.storage.delete(stored.key); // no orphan files when the database write fails
+      await this.uploads.discard(stored.key); // no orphan files when the database write fails
       throw e;
     }
   }

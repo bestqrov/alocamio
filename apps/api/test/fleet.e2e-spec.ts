@@ -64,6 +64,11 @@ describe('Phase 2 — profiles, companies, vehicles, documents (integration)', (
 
       const admin = await signInAdmin(app);
       await admin.c.post(`/api/v1/admin/carriers/${id}/review`, { decision: 'reject' }).expect(400); // reason required
+      const early = await admin.c.post(`/api/v1/admin/carriers/${id}/review`, { decision: 'approve' });
+      expect(early.status).toBe(409);
+      expect(early.body.message).toBe('driving_license_required');
+      const license = (await c.upload('/api/v1/carrier/documents', { type: 'DRIVING_LICENSE' }, { data: PDF, name: 'permis.pdf' }).expect(201)).body;
+      await admin.c.post(`/api/v1/admin/account-documents/${license.id}/review`, { decision: 'approve' }).expect(200);
       const ok = await admin.c.post(`/api/v1/admin/carriers/${id}/review`, { decision: 'approve' }).expect(200);
       expect(ok.body.status).toBe('VERIFIED');
       expect(await prisma.auditLog.count({ where: { action: 'admin.carrier.reviewed', entityId: id, actorId: admin.id } })).toBe(1);
@@ -360,6 +365,43 @@ describe('Phase 2 — profiles, companies, vehicles, documents (integration)', (
       await other.c.post(`/api/v1/me/invitations/${otherInv.id}/decline`).expect(200);
       await other.c.post(`/api/v1/me/invitations/${otherInv.id}/accept`).expect(404);
       await manager.c.post(`/api/v1/companies/${company.id}/members`, { identifier: other.phone, role: 'DRIVER' }).expect(201);
+    });
+
+    it('company papers: managers only, never drivers or outsiders; verification needs the commercial register', async () => {
+      const { owner, company } = await companyWithOwner();
+      const base = `/api/v1/companies/${company.id}/documents`;
+      const doc = (await owner.c.upload(base, { type: 'COMMERCIAL_REGISTER' }, { data: PDF, name: 'rc.pdf' }).expect(201)).body;
+      await owner.c.upload(base, { type: 'DRIVING_LICENSE' }, { data: PDF, name: 'x.pdf' }).expect(400); // carrier-only type
+
+      const driver = await signUp(app);
+      await owner.c.post(`/api/v1/companies/${company.id}/members`, { identifier: driver.phone, role: 'DRIVER' }).expect(201);
+      const inv = (await driver.c.get('/api/v1/me/invitations')).body[0];
+      await driver.c.post(`/api/v1/me/invitations/${inv.id}/accept`).expect(200);
+      await driver.c.get(base).expect(403);
+      await driver.c.get(`${base}/${doc.id}/url`).expect(403);
+      const outsider = await customer();
+      await outsider.c.get(`${base}/${doc.id}/url`).expect(404);
+
+      const admin = await signInAdmin(app);
+      const early = await admin.c.post(`/api/v1/admin/companies/${company.id}/review`, { decision: 'approve' });
+      expect(early.body.message).toBe('commercial_register_required');
+      await admin.c.get(`/api/v1/admin/account-documents/${doc.id}/url`).expect(200);
+      await admin.c.post(`/api/v1/admin/account-documents/${doc.id}/review`, { decision: 'approve' }).expect(200);
+      await admin.c.post(`/api/v1/admin/companies/${company.id}/review`, { decision: 'approve' }).expect(200);
+      await owner.c.del(`${base}/${doc.id}`).expect(409); // approved papers are kept
+    });
+
+    it('carrier papers are private to the carrier', async () => {
+      const a = await carrier();
+      const doc = (await a.c.upload('/api/v1/carrier/documents', { type: 'PROFESSIONAL_CARD' }, { data: PDF, name: 'carte.pdf' }).expect(201)).body;
+      expect(doc.storageKey).toBeUndefined();
+      const b = await carrier();
+      await b.c.get(`/api/v1/carrier/documents/${doc.id}/url`).expect(404);
+      expect((await b.c.get('/api/v1/carrier/documents').expect(200)).body).toHaveLength(0);
+      const cust = await customer();
+      await cust.c.get('/api/v1/carrier/documents').expect(403);
+      await a.c.get(`/api/v1/carrier/documents/${doc.id}/url`).expect(200);
+      await a.c.del(`/api/v1/carrier/documents/${doc.id}`).expect(204);
     });
 
     it('company verification is admin-only and audited', async () => {

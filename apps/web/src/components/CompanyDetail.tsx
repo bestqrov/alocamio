@@ -8,6 +8,8 @@ import { api, ApiError } from '@/lib/api';
 import type { Company, Member } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
+import { DocumentsPanel } from './DocumentsPanel';
+import { COMPANY_DOCUMENT_TYPES } from '@alocamio/shared/constants';
 
 export function CompanyDetail({ locale, t, id }: { locale: Locale; t: Dictionary; id: string }) {
   const company = useLoad<Company>(`/companies/${id}`, locale);
@@ -103,6 +105,7 @@ export function CompanyDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           </button>
         </form>
       )}
+      {canManage && <DocumentsPanel locale={locale} t={t} basePath={`/companies/${id}/documents`} types={COMPANY_DOCUMENT_TYPES} />}
       {canManage && (
         <Link className="button" href={`/${locale}/vehicles/new`}>
           + {t.vehicles.add}
