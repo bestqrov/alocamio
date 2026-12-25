@@ -34,11 +34,12 @@ Use `infra/docker-compose.coolify.yml` instead. It is the same stack without the
 | Ports exposes | `4000` | `3000` |
 | Domain | none (internal only) | `https://<your domain>` |
 | Persistent storage | volume mounted at `/data/uploads` | — |
-| Variables | `DATABASE_URL`, `JWT_ACCESS_SECRET`, `STORAGE_SIGNING_SECRET`, `MFA_ENCRYPTION_KEY`, `CORS_ORIGINS=https://<your domain>`, `TRUST_PROXY_HOPS=1` | `API_INTERNAL_URL=http://<API container name>:4000`, marked as a **build** variable |
+| Network alias | `alocamio-api` (General → Internal access → Edit Networking) | — |
+| Variables | `DATABASE_URL`, `JWT_ACCESS_SECRET`, `STORAGE_SIGNING_SECRET`, `MFA_ENCRYPTION_KEY`, `CORS_ORIGINS=https://<your domain>`, `TRUST_PROXY_HOPS=1` | `API_INTERNAL_URL=http://alocamio-api:4000`, marked as a **build** variable |
 
 - The API container applies pending migrations when it starts (`docker-entrypoint.sh`), so leave the pre- and post-deployment commands empty.
 - Put both applications in the same project and environment as the database. Coolify then lets the containers reach each other by name.
-- The API's container name is shown in its application's settings.
+- Coolify names containers `<uuid>-<timestamp>`, so the bare UUID does not resolve. Give the API a network alias (`alocamio-api`) and use it in `API_INTERNAL_URL`. Both applications must be on the `coolify` network.
 - First admin: open the API application's **Terminal** in Coolify and run
   `cd /app/apps/api && bash -c 'read -rsp "Password: " ADMIN_PASSWORD; export ADMIN_PASSWORD; node dist/cli/create-admin.js --name "Admin" --phone 06XXXXXXXX'`
 
