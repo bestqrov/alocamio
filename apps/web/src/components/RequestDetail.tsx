@@ -12,6 +12,8 @@ import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { MediaGallery } from './MediaGallery';
 import { cityLabel } from './RequestsList';
+import { OffersPanel } from './OffersPanel';
+import { CarrierOfferPanel } from './CarrierOfferPanel';
 
 const CANCELLABLE = ['DRAFT', 'PUBLISHED', 'OFFERS_RECEIVED', 'NEGOTIATING'];
 
@@ -71,7 +73,7 @@ export function FitList({ t, fits }: { t: Dictionary; fits: Fit[] }) {
 export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary; id: string }) {
   const router = useRouter();
   const r = t.requests;
-  const { data, error, setData } = useLoad<RequestView>(`/requests/${id}`, locale);
+  const { data, error, setData, reload } = useLoad<RequestView>(`/requests/${id}`, locale);
   const [cancelling, setCancelling] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -155,13 +157,15 @@ export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary
         <section className="card">
           <FitList t={t} fits={data.fits} />
           <p className="muted">{t.jobs.privacyNote}</p>
-          <p className="muted">{t.jobs.offersSoon}</p>
         </section>
       )}
 
       <h2>{r.items}</h2>
       <ItemsTable t={t} items={data.items} />
       <MediaGallery t={t} requestId={data.id} media={data.media} />
+
+      {data.view === 'carrier' && <CarrierOfferPanel locale={locale} t={t} requestId={data.id} fits={data.fits} />}
+      {owner && owner.status !== 'DRAFT' && <OffersPanel locale={locale} t={t} requestId={owner.id} status={owner.status} onChanged={() => void reload()} />}
 
       {owner && (
         <div className="row-actions">

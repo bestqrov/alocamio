@@ -43,7 +43,16 @@ export type AuditAction =
   | 'request.cancelled'
   | 'request.deleted'
   | 'request.media.uploaded'
-  | 'request.media.deleted';
+  | 'request.media.deleted'
+  | 'trip.created'
+  | 'trip.updated'
+  | 'trip.cancelled'
+  | 'offer.created'
+  | 'offer.revised'
+  | 'offer.withdrawn'
+  | 'offer.rejected'
+  | 'offer.countered'
+  | 'offer.accepted';
 
 export interface AuditEntry {
   action: AuditAction;

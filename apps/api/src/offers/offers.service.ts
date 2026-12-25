@@ -1,0 +1,417 @@
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import type { z } from 'zod';
+import {
+  OPEN_REQUEST_STATUSES,
+  cargoFit,
+  moroccoToday,
+  redactContacts,
+  tripProblems,
+  type Pagination,
+  type counterOfferSchema,
+  type createOfferSchema,
+  type reviseOfferSchema,
+} from '@alocamio/shared';
+import { Prisma, type CargoItem, type City, type Offer, type OfferEvent, type OfferStatus, type RequestStatus, type TransportRequest, type Trip, type Vehicle } from '../generated/prisma/client';
+import type { AuthUser } from '../common/decorators';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { RequestStateService } from '../requests/request-state.service';
+import { PartiesService, partyOf } from './parties.service';
+import { isoDate } from './trips.service';
+
+type CreateOffer = z.output<typeof createOfferSchema>;
+type ReviseOffer = z.output<typeof reviseOfferSchema>;
+type CounterOffer = z.output<typeof counterOfferSchema>;
+type Tx = Prisma.TransactionClient;
+type RequestWithItems = TransportRequest & { items: CargoItem[] };
+
+const HOUR = 3_600_000;
+const OPEN = OPEN_REQUEST_STATUSES as readonly RequestStatus[];
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
+const clean = (s: string | null | undefined) => (s ? redactContacts(s) : null);
+
+const OFFER_INCLUDE = {
+  vehicle: true,
+  trip: { include: { origin: true, destination: true } },
+  carrier: { select: { fullName: true, carrierProfile: { select: { displayName: true, status: true } } } },
+  company: { select: { legalName: true, tradeName: true, status: true } },
+  events: { orderBy: { createdAt: 'asc' } },
+  request: { include: { pickupCity: true, dropoffCity: true } },
+} as const satisfies Prisma.OfferInclude;
+type FullOffer = Prisma.OfferGetPayload<{ include: typeof OFFER_INCLUDE }>;
+
+function isUniqueViolation(e: unknown): boolean {
+  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+}
+
+/** PENDING offers past their validity are shown and treated as EXPIRED. */
+export function effectiveStatus(o: Pick<Offer, 'status' | 'validUntil'>, now = new Date()): OfferStatus {
+  return o.status === 'PENDING' && o.validUntil <= now ? 'EXPIRED' : o.status;
+}
+
+const city = (c: City | null) => (c ? { id: c.id, slug: c.slug, nameAr: c.nameAr, nameFr: c.nameFr } : null);
+
+@Injectable()
+export class OffersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly parties: PartiesService,
+    private readonly state: RequestStateService,
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // Views
+  // ---------------------------------------------------------------------------
+
+  private carrierName(o: FullOffer) {
+    if (o.company) return { kind: 'company' as const, name: o.company.tradeName ?? o.company.legalName, verified: o.company.status === 'VERIFIED' };
+    return {
+      kind: 'carrier' as const,
+      name: o.carrier?.carrierProfile?.displayName ?? o.carrier?.fullName ?? '—',
+      verified: o.carrier?.carrierProfile?.status === 'VERIFIED',
+    };
+  }
+
+  private events(o: FullOffer, customerId: string) {
+    return o.events.map((e: OfferEvent) => ({
+      type: e.type,
+      by: e.actorId === customerId ? ('customer' as const) : ('carrier' as const),
+      priceCentimes: e.priceCentimes,
+      message: e.message,
+      createdAt: e.createdAt,
+    }));
+  }
+
+  /** What the customer sees: the carrier's public name and badge, the vehicle class, never a phone or plate before booking. */
+  private customerView(o: FullOffer) {
+    return {
+      id: o.id,
+      status: effectiveStatus(o),
+      priceCentimes: o.priceCentimes,
+      currency: o.currency,
+      includesLoading: o.includesLoading,
+      includesUnloading: o.includesUnloading,
+      includesTolls: o.includesTolls,
+      extraServices: o.extraServices,
+      notes: o.notes,
+      validUntil: o.validUntil,
+      counterPriceCentimes: o.counterPriceCentimes,
+      createdAt: o.createdAt,
+      updatedAt: o.updatedAt,
+      carrier: this.carrierName(o),
+      vehicle: { category: o.vehicle.category, maxWeightKg: o.vehicle.maxWeightKg, refrigerated: o.vehicle.refrigerated },
+      trip: o.trip ? { isReturn: o.trip.isReturn, departureDate: isoDate(o.trip.departureDate) } : null,
+      events: this.events(o, o.request.customerId),
+    };
+  }
+
+  /** What the carrier sees of its own offer. */
+  private carrierView(o: FullOffer) {
+    return {
+      ...this.customerView(o),
+      vehicle: { id: o.vehicle.id, category: o.vehicle.category, plateNumber: o.vehicle.plateNumber, maxWeightKg: o.vehicle.maxWeightKg, refrigerated: o.vehicle.refrigerated },
+      trip: o.trip
+        ? { id: o.trip.id, isReturn: o.trip.isReturn, departureDate: isoDate(o.trip.departureDate), origin: city(o.trip.origin), destination: city(o.trip.destination) }
+        : null,
+      request: {
+        id: o.request.id,
+        status: o.request.status,
+        pickupCity: city(o.request.pickupCity),
+        dropoffCity: city(o.request.dropoffCity),
+        pickupDate: o.request.pickupDate ? isoDate(o.request.pickupDate) : null,
+        totalWeightKg: o.request.totalWeightKg,
+      },
+    };
+  }
+
+  private load(db: Tx | PrismaService, id: string): Promise<FullOffer | null> {
+    return db.offer.findUnique({ where: { id }, include: OFFER_INCLUDE });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Locks: always request row first, then offer rows, in every write path (no deadlocks with accept).
+  // ---------------------------------------------------------------------------
+
+  private async lockRequest(tx: Tx, requestId: string): Promise<RequestWithItems> {
+    await tx.$queryRaw`SELECT id FROM transport_requests WHERE id = ${requestId}::uuid FOR UPDATE`;
+    const r = await tx.transportRequest.findUnique({ where: { id: requestId }, include: { items: true } });
+    if (!r) throw new NotFoundException('request_not_found');
+    return r;
+  }
+
+  private async lockOffer(tx: Tx, offerId: string): Promise<{ offer: Offer; request: RequestWithItems }> {
+    const head = await tx.offer.findUnique({ where: { id: offerId }, select: { requestId: true } });
+    if (!head) throw new NotFoundException('offer_not_found');
+    const request = await this.lockRequest(tx, head.requestId);
+    await tx.$queryRaw`SELECT id FROM offers WHERE id = ${offerId}::uuid FOR UPDATE`;
+    const offer = await tx.offer.findUniqueOrThrow({ where: { id: offerId } });
+    return { offer, request };
+  }
+
+  private assertOpenAndCurrent(r: TransportRequest): void {
+    const lastDay = r.pickupDate ? isoDate(addDays(r.pickupDate, r.flexibleDays)) : null;
+    if (!OPEN.includes(r.status) || !lastDay || lastDay < moroccoToday()) throw new ConflictException('request_not_open');
+  }
+
+  private assertFits(vehicle: Vehicle, r: RequestWithItems): void {
+    const fit = cargoFit(vehicle, { preferredVehicleCategory: r.preferredVehicleCategory, items: r.items });
+    if (!fit.fits) throw new UnprocessableEntityException({ message: 'vehicle_not_compatible', problems: fit.problems });
+  }
+
+  private async assertTrip(tx: Tx, user: AuthUser, tripId: string, vehicle: Vehicle, r: RequestWithItems): Promise<Trip> {
+    const trip = await tx.trip.findFirst({ where: { id: tripId, ...(await this.parties.scope(user)) } });
+    if (!trip) throw new NotFoundException('trip_not_found');
+    if (trip.vehicleId !== vehicle.id) throw new UnprocessableEntityException('trip_vehicle_mismatch');
+    const problems = tripProblems(
+      { ...trip, departureDate: isoDate(trip.departureDate) },
+      { pickupDate: isoDate(r.pickupDate!), flexibleDays: r.flexibleDays, totalWeightKg: r.totalWeightKg, categories: r.items.map((i) => i.category) },
+    );
+    if (problems.length) throw new UnprocessableEntityException({ message: 'trip_not_compatible', problems });
+    return trip;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Carrier actions
+  // ---------------------------------------------------------------------------
+
+  async create(user: AuthUser, ip: string | null, requestId: string, d: CreateOffer) {
+    const vehicle = await this.parties.eligibleVehicle(user, d.vehicleId);
+    const party = partyOf(vehicle);
+    const id = await this.prisma.$transaction(async (tx) => {
+      const r = await this.lockRequest(tx, requestId);
+      if (r.customerId === user.id) throw new NotFoundException('request_not_found');
+      this.assertOpenAndCurrent(r);
+      this.assertFits(vehicle, r);
+      if (d.tripId) await this.assertTrip(tx, user, d.tripId, vehicle, r);
+
+      // One live offer per carrier party and request: revise it instead of stacking offers.
+      const existing = await tx.offer.findFirst({
+        where: { requestId, status: 'PENDING', validUntil: { gt: new Date() }, ...(party.companyId ? { companyId: party.companyId } : { carrierUserId: party.carrierUserId }) },
+      });
+      if (existing) throw new ConflictException('offer_exists');
+
+      const offer = await tx.offer.create({
+        data: {
+          requestId,
+          ...party,
+          vehicleId: vehicle.id,
+          tripId: d.tripId ?? null,
+          createdById: user.id,
+          priceCentimes: d.priceCentimes,
+          includesLoading: d.includesLoading,
+          includesUnloading: d.includesUnloading,
+          includesTolls: d.includesTolls,
+          extraServices: clean(d.extraServices),
+          notes: clean(d.notes),
+          validUntil: new Date(Date.now() + d.validHours * HOUR),
+        },
+      });
+      await tx.offerEvent.create({ data: { offerId: offer.id, type: 'CREATED', actorId: user.id, priceCentimes: offer.priceCentimes, message: offer.notes } });
+      if (r.status === 'PUBLISHED') {
+        await this.state.transition(tx, { requestId, from: 'PUBLISHED', to: 'OFFERS_RECEIVED', actor: 'system', actorId: user.id });
+      }
+      await this.audit.log(
+        { action: 'offer.created', actorId: user.id, entityType: 'offer', entityId: offer.id, metadata: { requestId, priceCentimes: offer.priceCentimes }, ip },
+        tx,
+      );
+      return offer.id;
+    });
+    return this.carrierView((await this.load(this.prisma, id))!);
+  }
+
+  private async requireParty(user: AuthUser, offer: Offer): Promise<void> {
+    if (!(await this.parties.actsFor(user, offer))) throw new NotFoundException('offer_not_found');
+  }
+
+  async revise(user: AuthUser, ip: string | null, offerId: string, d: ReviseOffer) {
+    await this.prisma.$transaction(async (tx) => {
+      const { offer, request } = await this.lockOffer(tx, offerId);
+      await this.requireParty(user, offer);
+      if (offer.status !== 'PENDING') throw new ConflictException('offer_not_pending');
+      this.assertOpenAndCurrent(request);
+      const expired = offer.validUntil <= new Date();
+      const validUntil = d.validHours !== undefined ? new Date(Date.now() + d.validHours * HOUR) : expired ? new Date(Date.now() + 48 * HOUR) : undefined;
+      const { message, validHours: _v, ...fields } = d;
+      const changed = Object.keys(fields).filter((k) => (fields as Record<string, unknown>)[k] !== undefined);
+      await tx.offer.update({
+        where: { id: offerId },
+        data: {
+          ...(d.priceCentimes !== undefined ? { priceCentimes: d.priceCentimes } : {}),
+          ...(d.includesLoading !== undefined ? { includesLoading: d.includesLoading } : {}),
+          ...(d.includesUnloading !== undefined ? { includesUnloading: d.includesUnloading } : {}),
+          ...(d.includesTolls !== undefined ? { includesTolls: d.includesTolls } : {}),
+          ...(d.extraServices !== undefined ? { extraServices: clean(d.extraServices) } : {}),
+          ...(d.notes !== undefined ? { notes: clean(d.notes) } : {}),
+          ...(validUntil ? { validUntil } : {}),
+        },
+      });
+      await tx.offerEvent.create({
+        data: {
+          offerId,
+          type: 'REVISED',
+          actorId: user.id,
+          priceCentimes: d.priceCentimes ?? offer.priceCentimes,
+          message: clean(message),
+          data: { fields: changed, previousPriceCentimes: offer.priceCentimes },
+        },
+      });
+      await this.audit.log({ action: 'offer.revised', actorId: user.id, entityType: 'offer', entityId: offerId, metadata: { fields: changed }, ip }, tx);
+    });
+    return this.carrierView((await this.load(this.prisma, offerId))!);
+  }
+
+  async withdraw(user: AuthUser, ip: string | null, offerId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const { offer } = await this.lockOffer(tx, offerId);
+      await this.requireParty(user, offer);
+      if (offer.status !== 'PENDING') throw new ConflictException('offer_not_pending');
+      await tx.offer.update({ where: { id: offerId }, data: { status: 'WITHDRAWN' } });
+      await tx.offerEvent.create({ data: { offerId, type: 'WITHDRAWN', actorId: user.id, priceCentimes: offer.priceCentimes } });
+      await this.audit.log({ action: 'offer.withdrawn', actorId: user.id, entityType: 'offer', entityId: offerId, ip }, tx);
+    });
+    return this.carrierView((await this.load(this.prisma, offerId))!);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Customer actions
+  // ---------------------------------------------------------------------------
+
+  private requireCustomer(user: AuthUser, request: TransportRequest): void {
+    if (request.customerId !== user.id) throw new NotFoundException('offer_not_found');
+  }
+
+  async reject(user: AuthUser, ip: string | null, offerId: string, reason: string | null | undefined) {
+    await this.prisma.$transaction(async (tx) => {
+      const { offer, request } = await this.lockOffer(tx, offerId);
+      this.requireCustomer(user, request);
+      if (offer.status !== 'PENDING') throw new ConflictException('offer_not_pending');
+      await tx.offer.update({ where: { id: offerId }, data: { status: 'REJECTED' } });
+      await tx.offerEvent.create({ data: { offerId, type: 'REJECTED', actorId: user.id, priceCentimes: offer.priceCentimes, message: clean(reason) } });
+      await this.audit.log({ action: 'offer.rejected', actorId: user.id, entityType: 'offer', entityId: offerId, ip }, tx);
+    });
+    return this.customerView((await this.load(this.prisma, offerId))!);
+  }
+
+  async counter(user: AuthUser, ip: string | null, offerId: string, d: CounterOffer) {
+    await this.prisma.$transaction(async (tx) => {
+      const { offer, request } = await this.lockOffer(tx, offerId);
+      this.requireCustomer(user, request);
+      if (offer.status !== 'PENDING') throw new ConflictException('offer_not_pending');
+      if (offer.validUntil <= new Date()) throw new ConflictException('offer_expired');
+      this.assertOpenAndCurrent(request);
+      await tx.offer.update({ where: { id: offerId }, data: { counterPriceCentimes: d.priceCentimes } });
+      await tx.offerEvent.create({ data: { offerId, type: 'COUNTERED', actorId: user.id, priceCentimes: d.priceCentimes, message: clean(d.message) } });
+      if (request.status === 'OFFERS_RECEIVED') {
+        await this.state.transition(tx, { requestId: request.id, from: 'OFFERS_RECEIVED', to: 'NEGOTIATING', actor: 'customer', actorId: user.id });
+      }
+      await this.audit.log({ action: 'offer.countered', actorId: user.id, entityType: 'offer', entityId: offerId, metadata: { priceCentimes: d.priceCentimes }, ip }, tx);
+    });
+    return this.customerView((await this.load(this.prisma, offerId))!);
+  }
+
+  /**
+   * Accepts exactly one offer for a request (spec §6.3). Under the request row lock it re-checks everything, reserves
+   * trip capacity with a conditional update, closes the other offers, creates the booking (unique per request and per
+   * offer) and moves the request to BOOKED. Concurrent accepts serialise on the lock; the loser gets 409.
+   */
+  async accept(user: AuthUser, ip: string | null, offerId: string) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const { offer, request } = await this.lockOffer(tx, offerId);
+        this.requireCustomer(user, request);
+        if (!OPEN.includes(request.status)) throw new ConflictException('request_already_booked');
+        if (offer.status !== 'PENDING') throw new ConflictException('offer_not_pending');
+        if (offer.validUntil <= new Date()) throw new ConflictException('offer_expired');
+
+        const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: offer.vehicleId } });
+        if (vehicle.status !== 'VERIFIED') throw new ConflictException('vehicle_not_eligible');
+        this.assertFits(vehicle, request);
+
+        let reservedKg = 0;
+        if (offer.tripId) {
+          // Conditional increment: never above capacity, even if two bookings target the same trip at once.
+          const reserved = await tx.$executeRaw`
+            UPDATE trips SET reserved_kg = reserved_kg + ${request.totalWeightKg}, updated_at = now()
+            WHERE id = ${offer.tripId}::uuid AND status = 'OPEN' AND reserved_kg + ${request.totalWeightKg} <= capacity_kg`;
+          if (reserved !== 1) throw new ConflictException('trip_capacity_exceeded');
+          reservedKg = request.totalWeightKg;
+        }
+
+        const accepted = await tx.offer.updateMany({ where: { id: offerId, status: 'PENDING' }, data: { status: 'ACCEPTED' } });
+        if (accepted.count !== 1) throw new ConflictException('offer_not_pending');
+        await tx.offerEvent.create({ data: { offerId, type: 'ACCEPTED', actorId: user.id, priceCentimes: offer.priceCentimes } });
+
+        const others = await tx.offer.findMany({ where: { requestId: request.id, status: 'PENDING', id: { not: offerId } }, select: { id: true, priceCentimes: true } });
+        if (others.length) {
+          await tx.offer.updateMany({ where: { id: { in: others.map((o) => o.id) } }, data: { status: 'CLOSED' } });
+          await tx.offerEvent.createMany({
+            data: others.map((o) => ({ offerId: o.id, type: 'CLOSED' as const, actorId: user.id, priceCentimes: o.priceCentimes, data: { reason: 'other_offer_accepted' } })),
+          });
+        }
+
+        const booking = await tx.booking.create({
+          data: {
+            requestId: request.id,
+            offerId,
+            customerId: request.customerId,
+            carrierUserId: offer.carrierUserId,
+            companyId: offer.companyId,
+            vehicleId: offer.vehicleId,
+            tripId: offer.tripId,
+            agreedPriceCentimes: offer.priceCentimes,
+            currency: offer.currency,
+            reservedKg,
+          },
+        });
+        await this.state.transition(tx, { requestId: request.id, from: OPEN, to: 'BOOKED', actor: 'customer', actorId: user.id });
+        await this.audit.log(
+          {
+            action: 'offer.accepted',
+            actorId: user.id,
+            entityType: 'booking',
+            entityId: booking.id,
+            metadata: { offerId, requestId: request.id, priceCentimes: offer.priceCentimes, closedOffers: others.length },
+            ip,
+          },
+          tx,
+        );
+        return { bookingId: booking.id, requestId: request.id, offerId };
+      });
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException('request_already_booked');
+      throw e;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reading
+  // ---------------------------------------------------------------------------
+
+  /** The customer (and staff) see every offer on their request; a carrier sees only its own party's offers. */
+  async listForRequest(user: AuthUser, requestId: string) {
+    const request = await this.prisma.transportRequest.findUnique({ where: { id: requestId }, select: { customerId: true } });
+    if (!request) throw new NotFoundException('request_not_found');
+    const staff = user.roles.includes('ADMIN') || user.roles.includes('SUPPORT');
+    if (request.customerId === user.id || staff) {
+      const rows = await this.prisma.offer.findMany({ where: { requestId }, include: OFFER_INCLUDE, orderBy: { createdAt: 'asc' } });
+      return { view: 'customer' as const, items: rows.map((o) => this.customerView(o)) };
+    }
+    const rows = await this.prisma.offer.findMany({ where: { requestId, ...(await this.parties.scope(user)) }, include: OFFER_INCLUDE, orderBy: { createdAt: 'asc' } });
+    if (!rows.length) {
+      // Do not reveal whether the request exists unless the caller is entitled to see it.
+      throw new NotFoundException('request_not_found');
+    }
+    return { view: 'carrier' as const, items: rows.map((o) => this.carrierView(o)) };
+  }
+
+  async mine(user: AuthUser, q: Pagination & { status?: OfferStatus }) {
+    if (!user.roles.includes('CARRIER') && !user.roles.includes('COMPANY')) throw new ForbiddenException('carrier_role_required');
+    const where: Prisma.OfferWhereInput = { ...(await this.parties.scope(user)), ...(q.status ? { status: q.status } : {}) };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.offer.findMany({ where, include: OFFER_INCLUDE, orderBy: { updatedAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+      this.prisma.offer.count({ where }),
+    ]);
+    return { items: rows.map((o) => this.carrierView(o)), page: q.page, pageSize: q.pageSize, total };
+  }
+}

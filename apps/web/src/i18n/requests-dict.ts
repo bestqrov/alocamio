@@ -130,7 +130,6 @@ export const requestsAr = {
     fitsWith: 'مناسب لـ',
     load: 'نسبة الحمولة',
     privacyNote: 'العنوان الدقيق ومعلومات الزبون تظهر بعد الحجز فقط.',
-    offersSoon: 'تقديم العروض متاح في المرحلة القادمة.',
     photos: 'صور',
   },
   fitNotes: {
@@ -291,7 +290,6 @@ export const requestsFr: RequestsDictionary = {
     fitsWith: 'Adapté à',
     load: 'Charge',
     privacyNote: 'L’adresse exacte et le contact du client sont communiqués après la réservation.',
-    offersSoon: 'Les offres seront disponibles à la prochaine étape.',
     photos: 'photos',
   },
   fitNotes: {

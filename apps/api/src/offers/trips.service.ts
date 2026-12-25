@@ -1,0 +1,160 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { z } from 'zod';
+import { moroccoToday, redactContacts, type Pagination, type createTripSchema, type updateTripSchema } from '@alocamio/shared';
+import type { City, Prisma, Trip, TripStatus, Vehicle } from '../generated/prisma/client';
+import type { AuthUser } from '../common/decorators';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { RequestsService } from '../requests/requests.service';
+import { PartiesService, partyOf } from './parties.service';
+
+type CreateTrip = z.output<typeof createTripSchema>;
+type UpdateTrip = z.output<typeof updateTripSchema>;
+type FullTrip = Trip & { origin: City; destination: City; vehicle: Vehicle };
+
+const INCLUDE = { origin: true, destination: true, vehicle: true } as const;
+const toDate = (s: string) => new Date(`${s}T00:00:00.000Z`);
+export const isoDate = (d: Date) => d.toISOString().slice(0, 10);
+const city = (c: City) => ({ id: c.id, slug: c.slug, nameAr: c.nameAr, nameFr: c.nameFr });
+
+export function tripView(t: FullTrip) {
+  return {
+    id: t.id,
+    status: t.status,
+    origin: city(t.origin),
+    destination: city(t.destination),
+    departureDate: isoDate(t.departureDate),
+    flexibleDays: t.flexibleDays,
+    departureTimeFrom: t.departureTimeFrom,
+    departureTimeTo: t.departureTimeTo,
+    capacityKg: t.capacityKg,
+    reservedKg: t.reservedKg,
+    availableKg: t.capacityKg - t.reservedKg,
+    acceptedCategories: t.acceptedCategories,
+    isReturn: t.isReturn,
+    notes: t.notes,
+    cancelReason: t.cancelReason,
+    companyId: t.companyId,
+    vehicle: { id: t.vehicle.id, category: t.vehicle.category, plateNumber: t.vehicle.plateNumber, maxWeightKg: t.vehicle.maxWeightKg, refrigerated: t.vehicle.refrigerated },
+    createdAt: t.createdAt,
+  };
+}
+
+@Injectable()
+export class TripsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly parties: PartiesService,
+    private readonly requests: RequestsService,
+  ) {}
+
+  private async assertCities(ids: number[]) {
+    const known = new Set((await this.requests.cities()).map((c) => c.id));
+    if (ids.some((id) => !known.has(id))) throw new BadRequestException('unknown_city');
+  }
+
+  async create(user: AuthUser, ip: string | null, d: CreateTrip) {
+    const vehicle = await this.parties.eligibleVehicle(user, d.vehicleId);
+    if (d.capacityKg > vehicle.maxWeightKg) throw new BadRequestException('capacity_exceeds_vehicle');
+    if (d.departureDate < moroccoToday()) throw new BadRequestException('departure_in_past');
+    await this.assertCities([d.originCityId, d.destinationCityId]);
+    const trip = await this.prisma.$transaction(async (tx) => {
+      const t = await tx.trip.create({
+        data: {
+          ...partyOf(vehicle),
+          vehicleId: vehicle.id,
+          createdById: user.id,
+          originCityId: d.originCityId,
+          destinationCityId: d.destinationCityId,
+          departureDate: toDate(d.departureDate),
+          flexibleDays: d.flexibleDays,
+          departureTimeFrom: d.departureTimeFrom ?? null,
+          departureTimeTo: d.departureTimeTo ?? null,
+          capacityKg: d.capacityKg,
+          acceptedCategories: [...new Set(d.acceptedCategories)],
+          isReturn: d.isReturn,
+          notes: d.notes ? redactContacts(d.notes) : null,
+        },
+        include: INCLUDE,
+      });
+      await this.audit.log({ action: 'trip.created', actorId: user.id, entityType: 'trip', entityId: t.id, metadata: { isReturn: t.isReturn }, ip }, tx);
+      return t;
+    });
+    return tripView(trip);
+  }
+
+  async mine(user: AuthUser, q: Pagination & { status?: TripStatus }) {
+    const where: Prisma.TripWhereInput = { ...(await this.parties.scope(user)), ...(q.status ? { status: q.status } : {}) };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.trip.findMany({ where, include: INCLUDE, orderBy: [{ departureDate: 'asc' }, { createdAt: 'asc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+      this.prisma.trip.count({ where }),
+    ]);
+    return { items: rows.map(tripView), page: q.page, pageSize: q.pageSize, total };
+  }
+
+  private async own(user: AuthUser, id: string, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<FullTrip> {
+    const t = await db.trip.findFirst({ where: { id, ...(await this.parties.scope(user)) }, include: INCLUDE });
+    if (!t) throw new NotFoundException('trip_not_found');
+    return t;
+  }
+
+  async get(user: AuthUser, id: string) {
+    return tripView(await this.own(user, id));
+  }
+
+  async update(user: AuthUser, ip: string | null, id: string, d: UpdateTrip) {
+    const scope = await this.parties.scope(user);
+    const trip = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM trips WHERE id = ${id}::uuid FOR UPDATE`;
+      const cur = await tx.trip.findFirst({ where: { id, ...scope }, include: INCLUDE });
+      if (!cur) throw new NotFoundException('trip_not_found');
+      if (cur.status !== 'OPEN') throw new ConflictException('trip_not_open');
+      if (d.capacityKg !== undefined) {
+        if (d.capacityKg > cur.vehicle.maxWeightKg) throw new BadRequestException('capacity_exceeds_vehicle');
+        if (d.capacityKg < cur.reservedKg) throw new ConflictException('capacity_below_reserved');
+      }
+      if (d.departureDate && d.departureDate < moroccoToday()) throw new BadRequestException('departure_in_past');
+      const from = d.departureTimeFrom !== undefined ? d.departureTimeFrom : cur.departureTimeFrom;
+      const to = d.departureTimeTo !== undefined ? d.departureTimeTo : cur.departureTimeTo;
+      if (from && to && from > to) throw new BadRequestException('time_range_invalid');
+      const t = await tx.trip.update({
+        where: { id },
+        data: {
+          ...(d.departureDate ? { departureDate: toDate(d.departureDate) } : {}),
+          ...(d.flexibleDays !== undefined ? { flexibleDays: d.flexibleDays } : {}),
+          ...(d.departureTimeFrom !== undefined ? { departureTimeFrom: d.departureTimeFrom } : {}),
+          ...(d.departureTimeTo !== undefined ? { departureTimeTo: d.departureTimeTo } : {}),
+          ...(d.capacityKg !== undefined ? { capacityKg: d.capacityKg } : {}),
+          ...(d.acceptedCategories ? { acceptedCategories: [...new Set(d.acceptedCategories)] } : {}),
+          ...(d.notes !== undefined ? { notes: d.notes ? redactContacts(d.notes) : null } : {}),
+        },
+        include: INCLUDE,
+      });
+      await this.audit.log({ action: 'trip.updated', actorId: user.id, entityType: 'trip', entityId: id, metadata: { fields: Object.keys(d) }, ip }, tx);
+      return t;
+    });
+    return tripView(trip);
+  }
+
+  /** Cancelling closes the trip's pending offers. A trip with bookings cannot be cancelled here (booking rules: Phase 7). */
+  async cancel(user: AuthUser, ip: string | null, id: string, reason: string) {
+    const scope = await this.parties.scope(user);
+    const trip = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM trips WHERE id = ${id}::uuid FOR UPDATE`;
+      const cur = await tx.trip.findFirst({ where: { id, ...scope } });
+      if (!cur) throw new NotFoundException('trip_not_found');
+      if (cur.status !== 'OPEN') throw new ConflictException('trip_not_open');
+      if (cur.reservedKg > 0) throw new ConflictException('trip_has_bookings');
+      const pending = await tx.offer.findMany({ where: { tripId: id, status: 'PENDING' }, select: { id: true } });
+      if (pending.length) {
+        await tx.offer.updateMany({ where: { id: { in: pending.map((o) => o.id) } }, data: { status: 'CLOSED' } });
+        await tx.offerEvent.createMany({ data: pending.map((o) => ({ offerId: o.id, type: 'CLOSED' as const, actorId: user.id, data: { reason: 'trip_cancelled' } })) });
+      }
+      const t = await tx.trip.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason }, include: INCLUDE });
+      await this.audit.log({ action: 'trip.cancelled', actorId: user.id, entityType: 'trip', entityId: id, metadata: { closedOffers: pending.length }, ip }, tx);
+      return t;
+    });
+    return tripView(trip);
+  }
+}

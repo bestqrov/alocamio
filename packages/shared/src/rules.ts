@@ -144,3 +144,48 @@ const EMAIL_LIKE = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
 export function redactContacts(text: string): string {
   return text.replace(EMAIL_LIKE, '•••').replace(PHONE_LIKE, (m) => (m.replace(/\D/g, '').length >= 8 ? '•••' : m));
 }
+
+// ---------------------------------------------------------------------------
+// Money (integer centimes, MAD) and trip compatibility
+// ---------------------------------------------------------------------------
+
+/** "1 250,50" / "1250.5" / "1250" → 125050. Returns null for anything that is not a plain positive amount. */
+export function madToCentimes(input: string): number | null {
+  const s = input.replace(/[\s\u00a0\u202f]/g, '').replace(/(mad|dh|درهم)$/i, '');
+  const m = /^(\d{1,8})(?:[.,](\d{1,2}))?$/.exec(s);
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
+}
+
+export function formatMad(centimes: number, locale: 'ar' | 'fr' = 'fr'): string {
+  const n = new Intl.NumberFormat(locale === 'ar' ? 'ar-MA' : 'fr-FR', { minimumFractionDigits: centimes % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(centimes / 100);
+  return locale === 'ar' ? `${n} درهم` : `${n} MAD`;
+}
+
+const day = (s: string) => Math.round(Date.parse(`${s}T00:00:00Z`) / 86_400_000);
+
+/** Do two flexible date windows (date ± days) overlap? */
+export function datesOverlap(a: string, aFlex: number, b: string, bFlex: number): boolean {
+  return Math.abs(day(a) - day(b)) <= aFlex + bFlex;
+}
+
+export type TripProblem = 'trip_not_open' | 'trip_capacity_exceeded' | 'trip_category_not_accepted' | 'trip_date_mismatch';
+
+export interface TripLike {
+  status: string;
+  departureDate: string;
+  flexibleDays: number;
+  capacityKg: number;
+  reservedKg: number;
+  acceptedCategories: readonly string[];
+}
+
+/** Can this load ride on this trip? Route closeness is checked separately (Phase 5 matching). */
+export function tripProblems(trip: TripLike, load: { pickupDate: string; flexibleDays: number; totalWeightKg: number; categories: readonly string[] }): TripProblem[] {
+  const p: TripProblem[] = [];
+  if (trip.status !== 'OPEN') p.push('trip_not_open');
+  if (trip.reservedKg + load.totalWeightKg > trip.capacityKg) p.push('trip_capacity_exceeded');
+  if (trip.acceptedCategories.length && load.categories.some((c) => !trip.acceptedCategories.includes(c))) p.push('trip_category_not_accepted');
+  if (!datesOverlap(trip.departureDate, trip.flexibleDays, load.pickupDate, load.flexibleDays)) p.push('trip_date_mismatch');
+  return p;
+}

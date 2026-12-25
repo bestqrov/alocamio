@@ -48,6 +48,9 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
       <nav className="tiles" aria-label={t.account.title}>
         {isCustomer && <Link className="tile" href={`/${locale}/requests`}>{t.requests.title}</Link>}
         {seesJobs && <Link className="tile" href={`/${locale}/jobs`}>{t.jobs.title}</Link>}
+        {seesJobs && <Link className="tile" href={`/${locale}/trips`}>{t.trips.title}</Link>}
+        {seesJobs && <Link className="tile" href={`/${locale}/offers`}>{t.offers.title}</Link>}
+        <Link className="tile" href={`/${locale}/bookings`}>{t.bookings.title}</Link>
         {isCarrier && <Link className="tile" href={`/${locale}/carrier`}>{t.carrier.title}</Link>}
         <Link className="tile" href={`/${locale}/vehicles`}>{t.vehicles.title}</Link>
         <Link className="tile" href={`/${locale}/companies`}>{t.companies.title}</Link>

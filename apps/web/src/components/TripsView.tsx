@@ -1,0 +1,206 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import { CARGO_CATEGORIES, MAX_FLEXIBLE_DAYS } from '@alocamio/shared/constants';
+import { moroccoToday } from '@alocamio/shared/rules';
+import type { Locale } from '@/i18n/config';
+import type { Dictionary } from '@/i18n/dictionaries';
+import { api } from '@/lib/api';
+import type { City, Page, Trip, Vehicle } from '@/lib/types';
+import { useLoad } from '@/lib/use-load';
+import { errorMessage } from './errors';
+import { cityLabel } from './RequestsList';
+
+/** Announce trips (including return trips) with spare capacity, and manage them. */
+export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
+  const tr = t.trips;
+  const { data: trips, reload } = useLoad<Page<Trip>>('/trips/mine?pageSize=100', locale);
+  const { data: vehicles } = useLoad<Page<Vehicle>>('/vehicles?pageSize=100', locale);
+  const { data: cities } = useLoad<City[]>('/cities', locale);
+  const [creating, setCreating] = useState(false);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const verified = (vehicles?.items ?? []).filter((v) => v.status === 'VERIFIED');
+
+  async function create(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const body = {
+      vehicleId: String(f.get('vehicleId')),
+      originCityId: Number(f.get('originCityId')),
+      destinationCityId: Number(f.get('destinationCityId')),
+      departureDate: String(f.get('departureDate')),
+      flexibleDays: Number(f.get('flexibleDays') || 0),
+      departureTimeFrom: String(f.get('departureTimeFrom') || '') || null,
+      departureTimeTo: String(f.get('departureTimeTo') || '') || null,
+      capacityKg: Number(f.get('capacityKg')),
+      isReturn: f.get('isReturn') === 'on',
+      acceptedCategories: f.getAll('acceptedCategories').map(String),
+      notes: String(f.get('notes') ?? ''),
+    };
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post('/trips', body);
+      setCreating(false);
+      await reload();
+    } catch (err) {
+      setError(errorMessage(t, err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancel(e: FormEvent<HTMLFormElement>, id: string) {
+    e.preventDefault();
+    try {
+      await api.post(`/trips/${id}/cancel`, { reason: String(new FormData(e.currentTarget).get('reason') ?? '') });
+      setCancelling(null);
+      await reload();
+    } catch (err) {
+      setError(errorMessage(t, err));
+    }
+  }
+
+  const citySelect = (name: string, label: string) => (
+    <label>
+      {label}
+      <select name={name} required defaultValue="">
+        <option value="">{t.requests.chooseCity}</option>
+        {cities?.map((c) => (
+          <option key={c.id} value={c.id}>
+            {cityLabel(c, locale)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <div className="stack">
+      {!creating && (
+        <button className="button primary" type="button" onClick={() => setCreating(true)} disabled={vehicles !== null && verified.length === 0}>
+          + {tr.new}
+        </button>
+      )}
+      {vehicles && verified.length === 0 && <p className="muted">{tr.noVehicle}</p>}
+      {creating && (
+        <form className="card form" onSubmit={create}>
+          <label>
+            {tr.vehicle}
+            <select name="vehicleId" required>
+              {verified.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {t.categories[v.category]} · {v.plateNumber} · {v.maxWeightKg} {t.requests.kg}
+                </option>
+              ))}
+            </select>
+          </label>
+          {citySelect('originCityId', tr.origin)}
+          {citySelect('destinationCityId', tr.destination)}
+          <label className="choice">
+            <input type="checkbox" name="isReturn" />
+            {tr.isReturn}
+          </label>
+          <div className="grid3">
+            <label>
+              {tr.date}
+              <input type="date" name="departureDate" min={moroccoToday()} required />
+            </label>
+            <label>
+              {t.requests.timeFrom}
+              <input type="time" name="departureTimeFrom" />
+            </label>
+            <label>
+              {t.requests.timeTo}
+              <input type="time" name="departureTimeTo" />
+            </label>
+          </div>
+          <div className="grid3">
+            <label>
+              {t.requests.flexibleDays}
+              <input type="number" name="flexibleDays" min={0} max={MAX_FLEXIBLE_DAYS} defaultValue={0} />
+            </label>
+            <label>
+              {tr.capacity}
+              <input type="number" name="capacityKg" inputMode="numeric" min={1} required />
+            </label>
+          </div>
+          <fieldset className="choices">
+            <legend>
+              {tr.categories} <small className="muted">({tr.anyCategory})</small>
+            </legend>
+            <div className="tags">
+              {CARGO_CATEGORIES.map((c) => (
+                <label key={c} className="tag">
+                  <input type="checkbox" name="acceptedCategories" value={c} /> {t.cargoCategories[c]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label>
+            {t.requests.notes} <small>{t.common.optional}</small>
+            <textarea name="notes" maxLength={500} />
+          </label>
+          <div className="row-actions">
+            <button className="button primary" type="submit" disabled={busy}>
+              {busy ? t.form.working : tr.publish}
+            </button>
+            <button className="button" type="button" onClick={() => setCreating(false)}>
+              {t.common.cancel}
+            </button>
+          </div>
+        </form>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {trips && trips.items.length === 0 && <p className="muted">{tr.empty}</p>}
+      <ul className="list">
+        {trips?.items.map((trip) => (
+          <li key={trip.id} className="card">
+            <div className="row">
+              <strong>
+                {trip.isReturn && '↩ '}
+                {cityLabel(trip.origin, locale)} → {cityLabel(trip.destination, locale)}
+              </strong>
+              <span className={`badge ${trip.status.toLowerCase()}`}>{tr.status[trip.status]}</span>
+            </div>
+            <p className="muted">
+              📅 {trip.departureDate}
+              {trip.flexibleDays > 0 && ` ${t.requests.flexible.replace('{n}', String(trip.flexibleDays))}`} · {t.categories[trip.vehicle.category]} {trip.vehicle.plateNumber}
+            </p>
+            <p>
+              {trip.availableKg} {t.requests.kg} {tr.available} · {trip.reservedKg} {t.requests.kg} {tr.reserved}
+            </p>
+            {trip.acceptedCategories.length > 0 && <p className="muted">{trip.acceptedCategories.map((c) => t.cargoCategories[c]).join(', ')}</p>}
+            {trip.status === 'OPEN' && cancelling !== trip.id && (
+              <button className="button small danger" type="button" onClick={() => setCancelling(trip.id)}>
+                {tr.cancel}
+              </button>
+            )}
+            {cancelling === trip.id && (
+              <form className="form" onSubmit={(e) => cancel(e, trip.id)}>
+                <label>
+                  {tr.cancelReason}
+                  <input name="reason" required minLength={3} maxLength={500} />
+                </label>
+                <div className="row-actions">
+                  <button className="button danger" type="submit">
+                    {tr.cancel}
+                  </button>
+                  <button className="button" type="button" onClick={() => setCancelling(null)}>
+                    {t.common.back}
+                  </button>
+                </div>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -413,3 +413,50 @@ fieldset.card > legend.big {
   background: #fff6d6;
   color: #7a5a00;
 }
+
+/* Phase 4 — offers, trips, bookings */
+.price {
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.offer details summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.history {
+  margin: 0.4rem 0 0;
+  padding-inline-start: 1.2rem;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.95rem;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.badge.accepted,
+.badge.open {
+  background: #e3f4ea;
+  color: var(--green);
+}
+
+.badge.withdrawn,
+.badge.expired,
+.badge.closed {
+  background: #f1f1f1;
+  color: var(--muted);
+}

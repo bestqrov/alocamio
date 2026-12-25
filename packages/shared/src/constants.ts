@@ -115,3 +115,29 @@ export const MAX_FLEXIBLE_DAYS = 7;
 
 /** Rough bounding box of Morocco including the southern provinces (launch is domestic only). */
 export const MOROCCO_BOUNDS = { minLat: 20.7, maxLat: 36.0, minLng: -17.2, maxLng: -0.9 } as const;
+
+// ---------------------------------------------------------------------------
+// Phase 4 — trips, offers, bookings
+// ---------------------------------------------------------------------------
+
+export const TRIP_STATUSES = ['OPEN', 'CANCELLED', 'COMPLETED'] as const;
+export type TripStatus = (typeof TRIP_STATUSES)[number];
+
+export const OFFER_STATUSES = ['PENDING', 'ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED', 'CLOSED'] as const;
+export type OfferStatus = (typeof OFFER_STATUSES)[number];
+
+/** Every change to an offer is a new event; the negotiation history is never rewritten. */
+export const OFFER_EVENT_TYPES = ['CREATED', 'REVISED', 'COUNTERED', 'WITHDRAWN', 'REJECTED', 'ACCEPTED', 'CLOSED'] as const;
+export type OfferEventType = (typeof OFFER_EVENT_TYPES)[number];
+
+/** Spec §10. Direct payment between customer and carrier in the MVP: the platform never claims to have received money. */
+export const PAYMENT_STATUSES = ['NOT_REQUIRED', 'PENDING', 'PAID', 'FAILED', 'REFUNDED', 'DISPUTED', 'CASH_REPORTED'] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const CURRENCY = 'MAD' as const;
+/** Money is integer centimes. 10,000,000 MAD upper bound keeps values far from int32 limits. */
+export const MAX_PRICE_CENTIMES = 1_000_000_000;
+export const MIN_PRICE_CENTIMES = 100;
+export const OFFER_VALIDITY_HOURS = [24, 48, 72, 168] as const;
+export const MAX_OFFER_VALIDITY_HOURS = 336;
+export const DEFAULT_OFFER_VALIDITY_HOURS = 48;

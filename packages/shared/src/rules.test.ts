@@ -58,3 +58,28 @@ test('contact details are hidden from free text', () => {
   assert.equal(redactContacts('+212612345678 / a.b@mail.ma'), '••• / •••');
   assert.equal(redactContacts('3 cartons, étage 2, 2024'), '3 cartons, étage 2, 2024');
 });
+
+import { datesOverlap, formatMad, madToCentimes, tripProblems } from './rules';
+
+test('MAD amounts are parsed to integer centimes without floating point', () => {
+  assert.equal(madToCentimes('1250'), 125000);
+  assert.equal(madToCentimes('1 250,5'), 125050);
+  assert.equal(madToCentimes('1250.05 MAD'), 125005);
+  assert.equal(madToCentimes('0,10'), 10);
+  assert.equal(madToCentimes('19.99'), 1999);
+  for (const bad of ['', '-5', '1,234,567', '12.345', 'abc', '1e5']) assert.equal(madToCentimes(bad), null, bad);
+  assert.equal(formatMad(125000, 'fr').replace(/[\s\u202f\u00a0]/g, ' '), '1 250 MAD');
+  assert.match(formatMad(125050, 'fr'), /^1.250,50 MAD$/);
+});
+
+test('trip compatibility: capacity, categories and date windows', () => {
+  const trip = { status: 'OPEN', departureDate: '2027-01-10', flexibleDays: 1, capacityKg: 1000, reservedKg: 600, acceptedCategories: ['FURNITURE'] };
+  const load = { pickupDate: '2027-01-12', flexibleDays: 1, totalWeightKg: 400, categories: ['FURNITURE'] };
+  assert.deepEqual(tripProblems(trip, load), []);
+  assert.deepEqual(tripProblems(trip, { ...load, totalWeightKg: 401 }), ['trip_capacity_exceeded']);
+  assert.deepEqual(tripProblems(trip, { ...load, categories: ['FURNITURE', 'FROZEN'] }), ['trip_category_not_accepted']);
+  assert.deepEqual(tripProblems(trip, { ...load, pickupDate: '2027-01-13' }), ['trip_date_mismatch']);
+  assert.deepEqual(tripProblems({ ...trip, status: 'CANCELLED', acceptedCategories: [] }, load), ['trip_not_open']);
+  assert.equal(datesOverlap('2027-01-10', 0, '2027-01-10', 0), true);
+  assert.equal(datesOverlap('2027-01-10', 0, '2027-01-11', 0), false);
+});

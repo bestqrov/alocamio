@@ -16,6 +16,7 @@ import { AuditService } from '../audit/audit.service';
 import { StorageService } from '../storage/storage.service';
 import { MANAGER_ROLES } from '../companies/membership.service';
 import { RequestStateService } from './request-state.service';
+import { closePendingOffers } from './close-offers';
 
 type FullRequest = TransportRequest & { items: CargoItem[]; media: MediaAsset[]; pickupCity: City | null; dropoffCity: City | null };
 
@@ -304,7 +305,8 @@ export class RequestsService {
         reason,
         data: { cancelledAt: new Date(), cancelReason: reason },
       });
-      await this.audit.log({ action: 'request.cancelled', actorId: user.id, entityType: 'request', entityId: id, metadata: { from: status }, ip }, tx);
+      const closedOffers = await closePendingOffers(tx, id, user.id, 'request_cancelled');
+      await this.audit.log({ action: 'request.cancelled', actorId: user.id, entityType: 'request', entityId: id, metadata: { from: status, closedOffers }, ip }, tx);
       return this.loadFull(tx, id);
     });
     return this.ownerView(r);

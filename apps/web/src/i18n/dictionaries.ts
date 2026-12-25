@@ -1,8 +1,10 @@
 import type { Locale } from './config';
 import { requestsAr, requestsFr } from './requests-dict';
+import { offersAr, offersFr } from './offers-dict';
 
 const ar = {
   ...requestsAr,
+  ...offersAr,
   meta: { title: 'ألو كاميو — النقل ببساطة', description: 'منصة تربط الزبناء بالناقلين في المغرب' },
   nav: { home: 'الرئيسية', login: 'تسجيل الدخول', register: 'إنشاء حساب', account: 'حسابي', otherLocale: 'Français' },
   home: {
@@ -128,6 +130,7 @@ const ar = {
   memberStatus: { INVITED: 'مدعو', ACTIVE: 'نشط' },
   errors: {
     ...requestsAr.requestErrors,
+    ...offersAr.offerErrors,
     generic: 'وقع خطأ. حاول مرة أخرى.',
     not_found: 'غير موجود.',
     plate_exists: 'هذه اللوحة مسجلة من قبل.',
@@ -167,6 +170,7 @@ export type Dictionary = typeof ar;
 // Typed as Dictionary: a missing French key is a compile error.
 const fr: Dictionary = {
   ...requestsFr,
+  ...offersFr,
   meta: { title: 'ALO CAMIO — Le transport, simplement', description: 'La plateforme qui relie clients et transporteurs au Maroc' },
   nav: { home: 'Accueil', login: 'Connexion', register: 'Créer un compte', account: 'Mon compte', otherLocale: 'العربية' },
   home: {
@@ -292,6 +296,7 @@ const fr: Dictionary = {
   memberStatus: { INVITED: 'Invité', ACTIVE: 'Actif' },
   errors: {
     ...requestsFr.requestErrors,
+    ...offersFr.offerErrors,
     generic: 'Une erreur est survenue. Réessayez.',
     not_found: 'Introuvable.',
     plate_exists: 'Cette immatriculation est déjà enregistrée.',

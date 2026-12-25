@@ -188,3 +188,84 @@ export interface FeedItem extends Omit<RequestCommon, 'media'> {
 export interface Feed extends Page<FeedItem> {
   eligible: boolean;
 }
+
+// Phase 4 — trips, offers, bookings
+export interface Trip {
+  id: string;
+  status: 'OPEN' | 'CANCELLED' | 'COMPLETED';
+  origin: City;
+  destination: City;
+  departureDate: string;
+  flexibleDays: number;
+  departureTimeFrom: string | null;
+  departureTimeTo: string | null;
+  capacityKg: number;
+  reservedKg: number;
+  availableKg: number;
+  acceptedCategories: CargoCategory[];
+  isReturn: boolean;
+  notes: string | null;
+  cancelReason: string | null;
+  vehicle: { id: string; category: VC; plateNumber: string; maxWeightKg: number; refrigerated: boolean };
+}
+
+export type OfferStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED' | 'CLOSED';
+
+export interface OfferEventView {
+  type: 'CREATED' | 'REVISED' | 'COUNTERED' | 'WITHDRAWN' | 'REJECTED' | 'ACCEPTED' | 'CLOSED';
+  by: 'customer' | 'carrier';
+  priceCentimes: number | null;
+  message: string | null;
+  createdAt: string;
+}
+
+export interface OfferView {
+  id: string;
+  status: OfferStatus;
+  priceCentimes: number;
+  currency: 'MAD';
+  includesLoading: boolean;
+  includesUnloading: boolean;
+  includesTolls: boolean;
+  extraServices: string | null;
+  notes: string | null;
+  validUntil: string;
+  counterPriceCentimes: number | null;
+  createdAt: string;
+  carrier: { kind: 'carrier' | 'company'; name: string; verified: boolean };
+  vehicle: { id?: string; category: VC; maxWeightKg: number; refrigerated: boolean; plateNumber?: string };
+  trip: { id?: string; isReturn: boolean; departureDate: string; origin?: City; destination?: City } | null;
+  events: OfferEventView[];
+  request?: { id: string; status: RequestStatus; pickupCity: City | null; dropoffCity: City | null; pickupDate: string | null; totalWeightKg: number };
+}
+
+export interface OfferList {
+  view: 'customer' | 'carrier';
+  items: OfferView[];
+}
+
+export interface BookingView {
+  id: string;
+  as: 'customer' | 'carrier' | 'staff';
+  agreedPriceCentimes: number;
+  currency: 'MAD';
+  paymentStatus: 'NOT_REQUIRED' | 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED' | 'DISPUTED' | 'CASH_REPORTED';
+  createdAt: string;
+  offer: { includesLoading: boolean; includesUnloading: boolean; includesTolls: boolean; extraServices: string | null; notes: string | null };
+  request: Omit<OwnerRequest, 'view' | 'media' | 'problems' | 'declaresRestrictedGoods' | 'cancelledAt' | 'cancelReason' | 'pickupCityId' | 'dropoffCityId' | 'preferredVehicleCategory' | 'publishedAt'>;
+  vehicle: { id: string; category: VC; plateNumber: string; make: string | null; model: string | null; refrigerated: boolean };
+  carrier: { kind: 'carrier' | 'company'; name: string; phone: string | null; verified: boolean };
+  customer: { name: string; phone: string | null };
+}
+
+export interface BookingSummary {
+  id: string;
+  as: 'customer' | 'carrier' | 'staff';
+  agreedPriceCentimes: number;
+  status: RequestStatus;
+  pickupCity: City | null;
+  dropoffCity: City | null;
+  pickupDate: string | null;
+  counterpart: string;
+  createdAt: string;
+}

@@ -19,6 +19,12 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
   - Publishing needs an explicit confirmation and a complete request. Restricted or dangerous goods cannot be published.
   - Every status change goes through one state service and is recorded with its actor, its old and new status and its reason. The straight-line distance is computed with PostGIS.
   - Verified carriers, and managers of verified companies, see only the requests that one of their verified vehicles can carry, with the reasons it fits. They never see the customer, the street address or the coordinates, and phone numbers are hidden in the notes.
+- **Phase 4 (Trips & Offers)** is done:
+  - Carriers and company managers announce trips, including return trips, with spare capacity and the cargo types they accept.
+  - Offers carry a price in integer centimes (MAD), what it includes (loading, unloading, tolls, extras) and how long it is valid. A vehicle that cannot carry the load cannot be offered.
+  - The customer compares offers, proposes another price or rejects one. Every step is a new offer event, so the negotiation history is never rewritten.
+  - Accepting needs an explicit confirmation and books exactly one offer, even under concurrent requests. Three things guarantee it: a row lock on the request, conditional updates, and unique constraints on the booking. The other offers are closed and any trip capacity is reserved without ever going over.
+  - Only after booking do the two parties see each other's phone number and the exact addresses. Payment is direct between them, and the platform never claims to have received money.
 
 ## Layout
 
@@ -67,5 +73,5 @@ By default, the integration tests start their own temporary PostgreSQL. To use a
 - CSRF uses the double-submit method: the `ac_csrf` cookie must match the `x-csrf-token` header on every POST, PUT, PATCH and DELETE.
 - Roles are loaded from the database on every request, so granting a role, revoking a role or suspending an account takes effect immediately.
 - Uploaded files are checked by their real content and extension (documents: PDF, JPEG, PNG, WebP up to 10 MB; request media: JPEG, PNG, WebP up to 10 MB, MP4/MOV up to 30 MB and 30 s) and stored under random names outside any public folder (`STORAGE_DIR`). They can only be downloaded through a signed link that expires after 5 minutes, and every link issued is audited.
-- Users only see their own vehicles, or those of companies they are an active member of. Other ids return 404.
+- Users only see their own vehicles, requests, offers, trips and bookings, or those of companies they manage. Other ids return 404.
 - Sign-in and sign-up are rate-limited. Logs hide cookies and credentials. Helmet sets the security headers, and CORS only accepts the origins on the allow-list.
