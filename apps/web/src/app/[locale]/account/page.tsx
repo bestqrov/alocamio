@@ -6,11 +6,5 @@ import { AccountView } from '@/components/AccountView';
 export default async function AccountPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const t = getDictionary(locale);
-  return (
-    <>
-      <h1>{t.account.title}</h1>
-      <AccountView locale={locale} t={t} />
-    </>
-  );
+  return <AccountView locale={locale} t={getDictionary(locale)} />;
 }
