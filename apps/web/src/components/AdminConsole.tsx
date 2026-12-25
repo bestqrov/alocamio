@@ -17,6 +17,57 @@ import { DisputeCard } from './BookingActions';
 type Tab = 'overview' | 'verifications' | 'disputes' | 'bookings' | 'pricing' | 'users' | 'audit';
 const TABS: Tab[] = ['overview', 'verifications', 'disputes', 'bookings', 'pricing', 'users', 'audit'];
 const dateTime = (iso: string, locale: Locale) => new Date(iso).toLocaleString(locale === 'ar' ? 'ar-MA' : 'fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+const num = (n: number, locale: Locale) => n.toLocaleString(locale === 'ar' ? 'ar-MA' : 'fr-FR');
+
+/* ---------- Icons (stroke, 24×24, decorative: always paired with a text label) ---------- */
+
+const ICONS = {
+  overview: 'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',
+  verifications: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4',
+  disputes: 'M12 3l9.5 17h-19z M12 10v4 M12 17.5v.01',
+  bookings: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M9 15.5l2 2 4-4',
+  pricing: 'M3 12V3h9l9 9-9 9z M7.5 7.5v.01',
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
+  audit: 'M8 6h13 M8 12h13 M8 18h13 M3.5 6v.01 M3.5 12v.01 M3.5 18v.01',
+  requests: 'M21 8l-9-5-9 5 9 5z M3 8v8l9 5 9-5V8 M12 13v8',
+  offers: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',
+  completed: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8 12l3 3 5-6',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
+  coins: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3z M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
+  truck: 'M2 6h12v10H2z M14 10h4l4 3.5V16h-8 M6.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  lock: 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',
+  home: 'M3 11l9-8 9 8 M5 9.5V21h14V9.5',
+  doc: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 13h6 M9 17h6',
+  building: 'M4 21V5l8-2v18 M12 8h8v13 M8 8v.01 M8 12v.01 M8 16v.01 M16 12v.01 M16 16v.01 M2 21h20',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18 M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z',
+} as const;
+type IconName = keyof typeof ICONS;
+
+const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => (
+  <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={ICONS[name]} />
+  </svg>
+);
+
+/** Status is never color alone: dot + icon-free text label. */
+type Tone = 'good' | 'warning' | 'critical' | 'neutral' | 'info';
+const Pill = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
+  <span className={`pill ${tone}`}>
+    <span className="dot" aria-hidden="true" />
+    {children}
+  </span>
+);
+
+const REQUEST_TONE: Partial<Record<string, Tone>> = {
+  COMPLETED: 'good',
+  DISPUTED: 'critical',
+  CANCELLED: 'neutral',
+  EXPIRED: 'neutral',
+  IN_TRANSIT: 'info',
+  BOOKED: 'info',
+};
 
 /**
  * Admin console (spec §12). Every action is checked and audited by the API; this screen only calls it.
@@ -29,29 +80,77 @@ export function AdminConsole({ locale, t }: { locale: Locale; t: Dictionary }) {
   if (!me) return <p>{t.account.loading}</p>;
   if (!me.roles.includes('ADMIN') && !me.roles.includes('SUPPORT')) return <p className="error">{t.admin.forbidden}</p>;
   const isAdmin = me.roles.includes('ADMIN');
-  const props = { locale, t, isAdmin };
+  const props = { locale, t, isAdmin, go: setTab };
+  const a = t.admin;
+  const other: Locale = locale === 'ar' ? 'fr' : 'ar';
 
   return (
-    <div className="stack">
-      {!me.mfaEnabled && (
-        <p className="notice">
-          🔐 {t.security.requiredForAdmin} <Link href={`/${locale}/account`}>{t.security.start}</Link>
-        </p>
-      )}
-      <nav className="tabs" role="tablist">
-        {TABS.map((x) => (
-          <button key={x} role="tab" aria-selected={tab === x} className={`tab${tab === x ? ' active' : ''}`} type="button" onClick={() => setTab(x)}>
-            {t.admin.tabs[x]}
-          </button>
-        ))}
-      </nav>
-      {tab === 'overview' && <Overview {...props} />}
-      {tab === 'verifications' && <Verifications {...props} />}
-      {tab === 'disputes' && <Disputes {...props} />}
-      {tab === 'bookings' && <Bookings {...props} />}
-      {tab === 'pricing' && <Pricing {...props} />}
-      {tab === 'users' && <Users {...props} />}
-      {tab === 'audit' && <Audit {...props} />}
+    <div className="admin">
+      <aside className="admin-nav">
+        <div className="admin-brand">
+          <span className="admin-logo">
+            <Icon name="truck" size={22} />
+          </span>
+          <span>
+            <strong>ALO CAMIO</strong>
+            <small>{a.console}</small>
+          </span>
+        </div>
+        <Link className="admin-lang-m" href={`/${other}/admin`} hrefLang={other} lang={other}>
+          {t.nav.otherLocale}
+        </Link>
+        <nav role="tablist" aria-label={a.title}>
+          {TABS.map((x) => (
+            <button key={x} role="tab" aria-selected={tab === x} className={`admin-tab${tab === x ? ' active' : ''}`} type="button" onClick={() => setTab(x)}>
+              <Icon name={x} />
+              <span>{a.tabs[x]}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="admin-me">
+          <span className="avatar" aria-hidden="true">
+            {me.fullName.trim().charAt(0).toUpperCase()}
+          </span>
+          <span>
+            <strong>{me.fullName}</strong>
+            <small>{isAdmin ? a.roleAdmin : a.roleSupport}</small>
+          </span>
+        </div>
+        <div className="admin-nav-foot">
+          <Link className="admin-back" href={`/${locale}`}>
+            <Icon name="home" size={18} />
+            {a.backToSite}
+          </Link>
+          <Link className="admin-back" href={`/${other}/admin`} hrefLang={other} lang={other}>
+            <Icon name="globe" size={18} />
+            {t.nav.otherLocale}
+          </Link>
+        </div>
+      </aside>
+
+      <section className="admin-main">
+        <header className="admin-head">
+          <div>
+            <small className="eyebrow">{a.title}</small>
+            <h1>{a.tabs[tab]}</h1>
+          </div>
+        </header>
+        {!me.mfaEnabled && (
+          <p className="admin-alert">
+            <Icon name="lock" />
+            <span>
+              {t.security.requiredForAdmin} <Link href={`/${locale}/account`}>{t.security.start}</Link>
+            </span>
+          </p>
+        )}
+        {tab === 'overview' && <Overview {...props} />}
+        {tab === 'verifications' && <Verifications {...props} />}
+        {tab === 'disputes' && <Disputes {...props} />}
+        {tab === 'bookings' && <Bookings {...props} />}
+        {tab === 'pricing' && <Pricing {...props} />}
+        {tab === 'users' && <Users {...props} />}
+        {tab === 'audit' && <Audit {...props} />}
+      </section>
     </div>
   );
 }
@@ -60,12 +159,13 @@ interface TabProps {
   locale: Locale;
   t: Dictionary;
   isAdmin: boolean;
+  go: (tab: Tab) => void;
 }
 
 function Pager({ t, page, data, setPage }: { t: Dictionary; page: number; data: Page<unknown> | null; setPage: (n: number) => void }) {
   if (!data || data.total <= data.pageSize) return null;
   return (
-    <div className="row-actions">
+    <div className="pager">
       <button className="button small" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>
         {t.admin.previous}
       </button>
@@ -102,80 +202,158 @@ function useAction(t: Dictionary, after: () => unknown) {
   return { run, busy, view };
 }
 
-const Stat = ({ label, value }: { label: string; value: ReactNode }) => (
-  <div className="stat card">
-    <small className="muted">{label}</small>
-    <strong>{value}</strong>
+const Empty = ({ t }: { t: Dictionary }) => <p className="empty">{t.admin.empty}</p>;
+
+/* ---------- Overview ---------- */
+
+const Kpi = ({ icon, label, value, extra }: { icon: IconName; label: string; value: ReactNode; extra?: ReactNode }) => (
+  <div className="kpi">
+    <span className="kpi-icon">
+      <Icon name={icon} />
+    </span>
+    <div className="kpi-body">
+      <small>{label}</small>
+      <strong>{value}</strong>
+      {extra}
+    </div>
   </div>
 );
 
-function Overview({ locale, t }: TabProps) {
+/** One series, one hue: horizontal bars sorted by size, each labelled with its value. */
+function BarList({ rows, locale, t }: { rows: { key: string; label: string; value: number }[]; locale: Locale; t: Dictionary }) {
+  const sorted = [...rows].filter((r) => r.value > 0).sort((x, y) => y.value - x.value);
+  if (!sorted.length) return <p className="empty">{t.admin.noData}</p>;
+  const max = sorted[0]?.value ?? 1;
+  return (
+    <ul className="barlist">
+      {sorted.map((r) => (
+        <li key={r.key} title={`${r.label}: ${num(r.value, locale)}`}>
+          <span className="bl-label">{r.label}</span>
+          <span className="bl-value">{num(r.value, locale)}</span>
+          <span className="bl-track" aria-hidden="true">
+            <span className="bl-fill" style={{ width: `${Math.max(2, (r.value / max) * 100)}%` }} />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Overview({ locale, t, go }: TabProps) {
   const a = t.admin;
   const { data: s, error } = useLoad<AdminStats>('/admin/stats', locale);
   if (error) return <p className="error">{errorMessage(t, error)}</p>;
-  if (!s) return <p>{t.account.loading}</p>;
+  if (!s) return <div className="kpis skeleton" aria-busy="true" />;
   const sum = (r: Record<string, number>) => Object.values(r).reduce((x, y) => x + y, 0);
   const pct = s.pilot.publishedRequests ? Math.round((s.pilot.withOffer / s.pilot.publishedRequests) * 100) : 0;
+  const openDisputes = s.disputes.OPEN ?? 0;
+  const pv = s.pendingVerifications;
+  const pendingTotal = pv.carriers + pv.companies + pv.vehicles + pv.vehicleDocuments + pv.accountDocuments;
+  const pendingRows: { icon: IconName; label: string; value: number }[] = [
+    { icon: 'user', label: a.carriers, value: pv.carriers },
+    { icon: 'building', label: a.companies, value: pv.companies },
+    { icon: 'truck', label: a.vehicles, value: pv.vehicles },
+    { icon: 'doc', label: `${a.vehicles} · ${a.documents}`, value: pv.vehicleDocuments },
+    { icon: 'doc', label: a.accountDocuments, value: pv.accountDocuments },
+  ];
+
   return (
-    <div className="stack">
-      <div className="stats">
-        <Stat label={a.users} value={s.users.total} />
-        <Stat label={a.requests} value={sum(s.requests)} />
-        <Stat label={a.offers} value={sum(s.offers)} />
-        <Stat label={a.bookings} value={s.bookings.total} />
-        <Stat label={a.completed} value={s.bookings.completed} />
-        <Stat label={a.disputesOpen} value={s.disputes.OPEN ?? 0} />
+    <div className="admin-stack">
+      <div className="kpis">
+        <Kpi icon="users" label={a.users} value={num(s.users.total, locale)} />
+        <Kpi icon="requests" label={a.requests} value={num(sum(s.requests), locale)} />
+        <Kpi icon="offers" label={a.offers} value={num(sum(s.offers), locale)} />
+        <Kpi icon="bookings" label={a.bookings} value={num(s.bookings.total, locale)} />
+        <Kpi icon="completed" label={a.completed} value={num(s.bookings.completed, locale)} />
+        <Kpi
+          icon="disputes"
+          label={a.disputesOpen}
+          value={num(openDisputes, locale)}
+          extra={openDisputes > 0 ? <Pill tone="critical">{a.actionNeeded}</Pill> : null}
+        />
       </div>
-      <section className="card">
-        <h2>{a.pilot}</h2>
-        <p>
-          {a.withOffer}: {s.pilot.withOffer} / {s.pilot.publishedRequests} ({pct}%)
-        </p>
-        <p>
-          {a.avgFirstOffer}: {s.pilot.avgHoursToFirstOffer == null ? '—' : a.hours.replace('{n}', String(s.pilot.avgHoursToFirstOffer))}
-        </p>
-        <p>
-          {a.completedValue}: {formatMad(s.bookings.completedValueCentimes, locale)}
-        </p>
-      </section>
-      <section className="card">
-        <h2>{a.requests}</h2>
-        <ul className="inline-list">
-          {Object.entries(s.requests).map(([k, v]) => (
-            <li key={k}>
-              {t.requestStatus[k as keyof Dictionary['requestStatus']] ?? k}: <strong>{v}</strong>
-            </li>
-          ))}
-        </ul>
-        <h2>{a.payments}</h2>
-        <ul className="inline-list">
-          {Object.entries(s.payments).map(([k, v]) => (
-            <li key={k}>
-              {t.bookings.paymentStatus[k as keyof Dictionary['bookings']['paymentStatus']] ?? k}: <strong>{v}</strong>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="card">
-        <h2>{a.pending}</h2>
-        <ul className="inline-list">
-          <li>
-            {a.carriers}: <strong>{s.pendingVerifications.carriers}</strong>
-          </li>
-          <li>
-            {a.companies}: <strong>{s.pendingVerifications.companies}</strong>
-          </li>
-          <li>
-            {a.vehicles}: <strong>{s.pendingVerifications.vehicles}</strong> ({s.pendingVerifications.vehicleDocuments} docs)
-          </li>
-          <li>
-            {a.accountDocuments}: <strong>{s.pendingVerifications.accountDocuments}</strong>
-          </li>
-        </ul>
-      </section>
+
+      <div className="admin-grid">
+        <section className="panel">
+          <h2>{a.pilot}</h2>
+          <div className="meter">
+            <div className="meter-head">
+              <span>{a.offerRate}</span>
+              <strong>{num(pct, locale)}%</strong>
+            </div>
+            <div className="meter-track" role="img" aria-label={`${a.offerRate}: ${pct}%`}>
+              <span className="meter-fill" style={{ width: `${pct}%` }} />
+            </div>
+            <small className="muted">
+              {a.ofPublished.replace('{a}', num(s.pilot.withOffer, locale)).replace('{b}', num(s.pilot.publishedRequests, locale))}
+            </small>
+          </div>
+          <div className="mini-stats">
+            <div>
+              <Icon name="clock" />
+              <span>
+                <small>{a.avgFirstOffer}</small>
+                <strong>{s.pilot.avgHoursToFirstOffer == null ? '—' : a.hours.replace('{n}', String(s.pilot.avgHoursToFirstOffer))}</strong>
+              </span>
+            </div>
+            <div>
+              <Icon name="coins" />
+              <span>
+                <small>{a.completedValue}</small>
+                <strong>{formatMad(s.bookings.completedValueCentimes, locale)}</strong>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>{a.pending}</h2>
+            {pendingTotal > 0 ? <Pill tone="warning">{a.actionNeeded}</Pill> : <Pill tone="good">{a.upToDate}</Pill>}
+          </div>
+          <ul className="queue">
+            {pendingRows.map((r) => (
+              <li key={r.label}>
+                <Icon name={r.icon} size={18} />
+                <span>{r.label}</span>
+                <strong className={r.value > 0 ? 'count hot' : 'count'}>{num(r.value, locale)}</strong>
+              </li>
+            ))}
+          </ul>
+          {pendingTotal > 0 && (
+            <button className="button small primary" type="button" onClick={() => go('verifications')}>
+              {a.review}
+            </button>
+          )}
+        </section>
+
+        <section className="panel">
+          <h2>{a.requestsByStatus}</h2>
+          <BarList
+            locale={locale}
+            t={t}
+            rows={Object.entries(s.requests).map(([k, v]) => ({ key: k, label: t.requestStatus[k as keyof Dictionary['requestStatus']] ?? k, value: v }))}
+          />
+        </section>
+
+        <section className="panel">
+          <h2>{a.payments}</h2>
+          <BarList
+            locale={locale}
+            t={t}
+            rows={Object.entries(s.payments).map(([k, v]) => ({
+              key: k,
+              label: t.bookings.paymentStatus[k as keyof Dictionary['bookings']['paymentStatus']] ?? k,
+              value: v,
+            }))}
+          />
+        </section>
+      </div>
     </div>
   );
 }
+
+/* ---------- Verifications ---------- */
 
 /** Approve, or reject with a reason. */
 function Decision({ t, onDecide, busy }: { t: Dictionary; onDecide: (body: { decision: 'approve' } | { decision: 'reject'; reason: string }) => void; busy: boolean }) {
@@ -201,6 +379,7 @@ function Decision({ t, onDecide, busy }: { t: Dictionary; onDecide: (body: { dec
   return (
     <span className="row-actions">
       <button className="button small primary" type="button" disabled={busy} onClick={() => onDecide({ decision: 'approve' })}>
+        <Icon name="check" size={16} />
         {t.admin.approve}
       </button>
       <button className="button small danger" type="button" disabled={busy} onClick={() => setRejecting(true)}>
@@ -240,6 +419,15 @@ interface AccountDocRow {
   companyId: string | null;
 }
 
+const PanelTitle = ({ icon, title, count }: { icon: IconName; title: string; count: number }) => (
+  <div className="panel-head">
+    <h2>
+      <Icon name={icon} /> {title}
+    </h2>
+    <span className={count > 0 ? 'count hot' : 'count'}>{count}</span>
+  </div>
+);
+
 function Verifications({ locale, t }: TabProps) {
   const a = t.admin;
   const carriers = useLoad<Page<CarrierRow>>('/admin/carriers?status=PENDING&pageSize=50', locale);
@@ -254,93 +442,118 @@ function Verifications({ locale, t }: TabProps) {
     });
 
   return (
-    <div className="stack">
+    <div className="admin-stack">
       {view}
-      <section className="card">
-        <h2>
-          {a.accountDocuments} ({docs.data?.total ?? 0})
-        </h2>
-        <ul className="list">
-          {docs.data?.items.map((d) => (
-            <li key={d.id} className="row">
-              <span>
-                {d.type} · {d.userId ? 'user' : 'company'}
-              </span>
-              <span className="row-actions">
-                <button className="button small" type="button" onClick={() => open(`/admin/account-documents/${d.id}/url`)}>
-                  {a.viewDocument}
-                </button>
-                <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/account-documents/${d.id}/review`, body))} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="card">
-        <h2>
-          {a.carriers} ({carriers.data?.total ?? 0})
-        </h2>
-        <ul className="list">
-          {carriers.data?.items.map((c) => (
-            <li key={c.userId} className="row">
-              <span>
-                {c.displayName ?? c.user.fullName} · {c.baseCity ?? '—'} · <span dir="ltr">{c.user.phone}</span>
-              </span>
-              <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/carriers/${c.userId}/review`, body))} />
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="card">
-        <h2>
-          {a.companies} ({companies.data?.total ?? 0})
-        </h2>
-        <ul className="list">
-          {companies.data?.items.map((c) => (
-            <li key={c.id} className="row">
-              <span>
-                {c.legalName} · {c.city} {c.ice && `· ICE ${c.ice}`}
-              </span>
-              <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/companies/${c.id}/review`, body))} />
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="card">
-        <h2>
-          {a.vehicles} ({vehicles.data?.total ?? 0})
-        </h2>
-        <ul className="list">
-          {vehicles.data?.items.map((v) => (
-            <li key={v.id} className="stack">
-              <div className="row">
-                <span>
-                  {t.categories[v.category]} · {v.plateNumber} · {v.maxWeightKg} {t.requests.kg}
-                </span>
-                <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/vehicles/${v.id}/review`, body))} />
-              </div>
-              {v.documents
-                .filter((d) => d.status === 'PENDING')
-                .map((d) => (
-                  <div key={d.id} className="row sub">
-                    <small>
-                      {d.type} · {d.status}
+      <div className="admin-grid">
+        <section className="panel">
+          <PanelTitle icon="doc" title={a.accountDocuments} count={docs.data?.total ?? 0} />
+          {docs.data?.items.length ? (
+            <ul className="rows">
+              {docs.data.items.map((d) => (
+                <li key={d.id}>
+                  <span className="row-main">
+                    <strong>{d.type}</strong>
+                    <small className="muted">{d.userId ? a.carriers : a.companies}</small>
+                  </span>
+                  <span className="row-actions">
+                    <button className="button small" type="button" onClick={() => open(`/admin/account-documents/${d.id}/url`)}>
+                      {a.viewDocument}
+                    </button>
+                    <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/account-documents/${d.id}/review`, body))} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty t={t} />
+          )}
+        </section>
+
+        <section className="panel">
+          <PanelTitle icon="user" title={a.carriers} count={carriers.data?.total ?? 0} />
+          {carriers.data?.items.length ? (
+            <ul className="rows">
+              {carriers.data.items.map((c) => (
+                <li key={c.userId}>
+                  <span className="row-main">
+                    <strong>{c.displayName ?? c.user.fullName}</strong>
+                    <small className="muted">
+                      {c.baseCity ?? '—'} · <span dir="ltr">{c.user.phone}</span>
                     </small>
-                    <span className="row-actions">
-                      <button className="button small" type="button" onClick={() => open(`/vehicles/${v.id}/documents/${d.id}/url`)}>
-                        {a.viewDocument}
-                      </button>
-                      <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/documents/${d.id}/review`, body))} />
+                  </span>
+                  <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/carriers/${c.userId}/review`, body))} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty t={t} />
+          )}
+        </section>
+
+        <section className="panel">
+          <PanelTitle icon="building" title={a.companies} count={companies.data?.total ?? 0} />
+          {companies.data?.items.length ? (
+            <ul className="rows">
+              {companies.data.items.map((c) => (
+                <li key={c.id}>
+                  <span className="row-main">
+                    <strong>{c.legalName}</strong>
+                    <small className="muted">
+                      {c.city} {c.ice && `· ICE ${c.ice}`}
+                    </small>
+                  </span>
+                  <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/companies/${c.id}/review`, body))} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty t={t} />
+          )}
+        </section>
+
+        <section className="panel">
+          <PanelTitle icon="truck" title={a.vehicles} count={vehicles.data?.total ?? 0} />
+          {vehicles.data?.items.length ? (
+            <ul className="rows">
+              {vehicles.data.items.map((v) => (
+                <li key={v.id} className="rows-group">
+                  <div className="rows-line">
+                    <span className="row-main">
+                      <strong dir="ltr">{v.plateNumber}</strong>
+                      <small className="muted">
+                        {t.categories[v.category]} · {v.maxWeightKg} {t.requests.kg}
+                      </small>
                     </span>
+                    <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/vehicles/${v.id}/review`, body))} />
                   </div>
-                ))}
-            </li>
-          ))}
-        </ul>
-      </section>
+                  {v.documents
+                    .filter((d) => d.status === 'PENDING')
+                    .map((d) => (
+                      <div key={d.id} className="rows-line sub">
+                        <small>
+                          <Icon name="doc" size={16} /> {d.type}
+                        </small>
+                        <span className="row-actions">
+                          <button className="button small" type="button" onClick={() => open(`/vehicles/${v.id}/documents/${d.id}/url`)}>
+                            {a.viewDocument}
+                          </button>
+                          <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/documents/${d.id}/review`, body))} />
+                        </span>
+                      </div>
+                    ))}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty t={t} />
+          )}
+        </section>
+      </div>
     </div>
   );
 }
+
+/* ---------- Disputes ---------- */
 
 function Disputes({ locale, t, isAdmin }: TabProps) {
   const a = t.admin;
@@ -355,23 +568,26 @@ function Disputes({ locale, t, isAdmin }: TabProps) {
   });
 
   return (
-    <div className="stack">
-      <label>
-        {a.status}
-        <select value={status} onChange={(e) => { setStatus(e.target.value as typeof status); setPage(1); }}>
-          <option value="OPEN">{t.disputes.status.OPEN}</option>
-          <option value="RESOLVED">{t.disputes.status.RESOLVED}</option>
-          <option value="">{a.all}</option>
-        </select>
-      </label>
-      <ul className="list">
+    <div className="admin-stack">
+      <div className="toolbar">
+        <label>
+          {a.status}
+          <select value={status} onChange={(e) => { setStatus(e.target.value as typeof status); setPage(1); }}>
+            <option value="OPEN">{t.disputes.status.OPEN}</option>
+            <option value="RESOLVED">{t.disputes.status.RESOLVED}</option>
+            <option value="">{a.all}</option>
+          </select>
+        </label>
+      </div>
+      {list.data && !list.data.items.length && <Empty t={t} />}
+      <ul className="admin-stack plain">
         {list.data?.items.map((d) => (
-          <li key={d.id} className="card stack">
-            <div className="row">
-              <button className="link" type="button" onClick={() => setSelected(selected === d.id ? null : d.id)}>
+          <li key={d.id} className="panel">
+            <div className="panel-head">
+              <button className="link strong" type="button" onClick={() => setSelected(selected === d.id ? null : d.id)}>
                 {cityLabel(d.route.from, locale)} → {cityLabel(d.route.to, locale)} · {t.disputes.reasons[d.reason]}
               </button>
-              <span className={`badge ${d.status.toLowerCase()}`}>{t.disputes.status[d.status]}</span>
+              <Pill tone={d.status === 'OPEN' ? 'critical' : 'good'}>{t.disputes.status[d.status]}</Pill>
             </div>
             <small className="muted">
               {t.disputes.openedBy[d.openedBySide]} · {dateTime(d.createdAt, locale)} · {formatMad(d.agreedPriceCentimes, locale)} ·{' '}
@@ -382,7 +598,7 @@ function Disputes({ locale, t, isAdmin }: TabProps) {
                 <DisputeCard key={`${d.id}-${version}`} locale={locale} t={t} id={d.id} canAdd={false} />
                 {isAdmin && d.status === 'OPEN' && (
                   <form
-                    className="form"
+                    className="form resolve"
                     onSubmit={(e: FormEvent<HTMLFormElement>) => {
                       e.preventDefault();
                       const f = new FormData(e.currentTarget);
@@ -417,49 +633,76 @@ function Disputes({ locale, t, isAdmin }: TabProps) {
   );
 }
 
+/* ---------- Bookings ---------- */
+
 function Bookings({ locale, t }: TabProps) {
+  const a = t.admin;
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const { data } = useLoad<Page<AdminBookingRow>>(`/admin/bookings?page=${page}&pageSize=20${status ? `&status=${status}` : ''}`, locale);
   return (
-    <div className="stack">
-      <label>
-        {t.admin.status}
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-          <option value="">{t.admin.all}</option>
-          {REQUEST_STATUSES.filter((s) => !['DRAFT', 'PUBLISHED', 'OFFERS_RECEIVED', 'NEGOTIATING'].includes(s)).map((s) => (
-            <option key={s} value={s}>
-              {t.requestStatus[s]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <table className="table">
-        <tbody>
-          {data?.items.map((b) => (
-            <tr key={b.id}>
-              <td>
-                <Link href={`/${locale}/bookings/${b.id}`}>
-                  {cityLabel(b.route.from, locale)} → {cityLabel(b.route.to, locale)}
-                </Link>
-              </td>
-              <td>{t.requestStatus[b.status]}</td>
-              <td>{formatMad(b.agreedPriceCentimes, locale)}</td>
-              <td>{t.bookings.paymentStatus[b.paymentStatus]}</td>
-              <td>
-                {b.customer} ↔ {b.carrier}
-              </td>
-              <td>
-                <small>{dateTime(b.createdAt, locale)}</small>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="admin-stack">
+      <div className="toolbar">
+        <label>
+          {a.status}
+          <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            <option value="">{a.all}</option>
+            {REQUEST_STATUSES.filter((s) => !['DRAFT', 'PUBLISHED', 'OFFERS_RECEIVED', 'NEGOTIATING'].includes(s)).map((s) => (
+              <option key={s} value={s}>
+                {t.requestStatus[s]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="panel flush">
+        {data && !data.items.length ? (
+          <Empty t={t} />
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{a.route}</th>
+                  <th>{a.status}</th>
+                  <th>{a.price}</th>
+                  <th>{a.payment}</th>
+                  <th>{a.parties}</th>
+                  <th>{a.when}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data?.items.map((b) => (
+                  <tr key={b.id}>
+                    <td>
+                      <Link href={`/${locale}/bookings/${b.id}`}>
+                        {cityLabel(b.route.from, locale)} → {cityLabel(b.route.to, locale)}
+                      </Link>
+                    </td>
+                    <td>
+                      <Pill tone={REQUEST_TONE[b.status] ?? 'neutral'}>{t.requestStatus[b.status]}</Pill>
+                    </td>
+                    <td className="num">{formatMad(b.agreedPriceCentimes, locale)}</td>
+                    <td>{t.bookings.paymentStatus[b.paymentStatus]}</td>
+                    <td>
+                      {b.customer} ↔ {b.carrier}
+                    </td>
+                    <td>
+                      <small className="muted">{dateTime(b.createdAt, locale)}</small>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
       <Pager t={t} page={page} data={data} setPage={setPage} />
     </div>
   );
 }
+
+/* ---------- Pricing ---------- */
 
 interface RuleSet {
   id: string;
@@ -475,7 +718,7 @@ function Pricing({ locale, t, isAdmin }: TabProps) {
   const { data, error, reload } = useLoad<RuleSet[]>(isAdmin ? '/admin/pricing-rules' : null, locale);
   const { run, busy, view } = useAction(t, reload);
   const [parseError, setParseError] = useState<string | null>(null);
-  if (!isAdmin) return <p className="muted">{a.forbidden}</p>;
+  if (!isAdmin) return <p className="empty">{a.forbidden}</p>;
   if (error) return <p className="error">{errorMessage(t, error)}</p>;
   const active = data?.find((r) => r.active);
   const latest = data?.[0];
@@ -495,47 +738,61 @@ function Pricing({ locale, t, isAdmin }: TabProps) {
   }
 
   return (
-    <div className="stack">
-      <p className="muted">{a.noMarketPrices}</p>
-      <section className="card">
-        <h2>{a.pricingActive}</h2>
-        {active ? <p>{a.version.replace('{n}', String(active.version))}</p> : <p className="muted">{a.pricingNone}</p>}
-        {active && (
-          <button className="button small danger" type="button" disabled={busy} onClick={() => run(() => api.post('/admin/pricing-rules/deactivate'))}>
-            {a.deactivate}
+    <div className="admin-stack">
+      <p className="admin-info">{a.noMarketPrices}</p>
+      <div className="admin-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <h2>{a.pricingActive}</h2>
+            {active ? <Pill tone="good">{a.version.replace('{n}', String(active.version))}</Pill> : <Pill tone="warning">{a.pricingNone}</Pill>}
+          </div>
+          {active && (
+            <button className="button small danger" type="button" disabled={busy} onClick={() => run(() => api.post('/admin/pricing-rules/deactivate'))}>
+              {a.deactivate}
+            </button>
+          )}
+          {data && data.length > 0 && (
+            <ul className="rows">
+              {data.map((r) => (
+                <li key={r.id}>
+                  <span className="row-main">
+                    <strong>{a.version.replace('{n}', String(r.version))}</strong>
+                    <small className="muted">
+                      {r.notes && `${r.notes} · `}
+                      {dateTime(r.createdAt, locale)}
+                    </small>
+                  </span>
+                  {r.active ? (
+                    <Pill tone="good">{a.active}</Pill>
+                  ) : (
+                    <button className="button small" type="button" disabled={busy} onClick={() => run(() => api.post(`/admin/pricing-rules/${r.id}/activate`))}>
+                      {a.activate}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <form className="panel form" onSubmit={create}>
+          <h2>{a.pricingNew}</h2>
+          <textarea name="config" rows={14} dir="ltr" className="mono" required defaultValue={latest ? JSON.stringify(latest.config, null, 2) : ''} />
+          <label>
+            {t.requests.notes} <small>{t.common.optional}</small>
+            <input name="notes" maxLength={500} />
+          </label>
+          {parseError && <p className="error">JSON</p>}
+          <button className="button primary" type="submit" disabled={busy}>
+            {a.pricingCreate}
           </button>
-        )}
-      </section>
-      <ul className="list">
-        {data?.map((r) => (
-          <li key={r.id} className="card row">
-            <span>
-              {a.version.replace('{n}', String(r.version))} {r.notes && `· ${r.notes}`} · <small>{dateTime(r.createdAt, locale)}</small>
-            </span>
-            {!r.active && (
-              <button className="button small" type="button" disabled={busy} onClick={() => run(() => api.post(`/admin/pricing-rules/${r.id}/activate`))}>
-                {a.activate}
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      <form className="card form" onSubmit={create}>
-        <h2>{a.pricingNew}</h2>
-        <textarea name="config" rows={14} dir="ltr" className="mono" required defaultValue={latest ? JSON.stringify(latest.config, null, 2) : ''} />
-        <label>
-          {t.requests.notes} <small>{t.common.optional}</small>
-          <input name="notes" maxLength={500} />
-        </label>
-        {parseError && <p className="error">JSON</p>}
-        <button className="button primary" type="submit" disabled={busy}>
-          {a.pricingCreate}
-        </button>
-      </form>
+        </form>
+      </div>
       {view}
     </div>
   );
 }
+
+/* ---------- Users ---------- */
 
 function Users({ locale, t, isAdmin }: TabProps) {
   const a = t.admin;
@@ -547,61 +804,103 @@ function Users({ locale, t, isAdmin }: TabProps) {
     setSuspending(null);
     await reload();
   });
-  if (!isAdmin) return <p className="muted">{a.forbidden}</p>;
+  if (!isAdmin) return <p className="empty">{a.forbidden}</p>;
   return (
-    <div className="stack">
-      <label>
-        {a.status}
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-          <option value="">{a.all}</option>
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="SUSPENDED">SUSPENDED</option>
-        </select>
-      </label>
+    <div className="admin-stack">
+      <div className="toolbar">
+        <label>
+          {a.status}
+          <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            <option value="">{a.all}</option>
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="SUSPENDED">SUSPENDED</option>
+          </select>
+        </label>
+      </div>
       {view}
-      <ul className="list">
-        {data?.items.map((u) => (
-          <li key={u.id} className="card stack">
-            <div className="row">
-              <span>
-                <strong>{u.fullName}</strong> · <span dir="ltr">{u.phone ?? u.email}</span> · {u.roles.join(', ')}
-              </span>
-              <span className={`badge ${u.status.toLowerCase()}`}>{u.status}</span>
-            </div>
-            {u.status === 'ACTIVE' && suspending !== u.id && !u.roles.includes('ADMIN') && (
-              <button className="button small danger" type="button" onClick={() => setSuspending(u.id)}>
-                {a.suspend}
-              </button>
-            )}
-            {u.status === 'SUSPENDED' && (
-              <button className="button small" type="button" disabled={busy} onClick={() => run(() => api.post(`/admin/users/${u.id}/reactivate`))}>
-                {a.reactivate}
-              </button>
-            )}
-            {suspending === u.id && (
-              <form
-                className="form inline"
-                onSubmit={(e: FormEvent<HTMLFormElement>) => {
-                  e.preventDefault();
-                  void run(() => api.post(`/admin/users/${u.id}/suspend`, { reason: String(new FormData(e.currentTarget).get('reason') ?? '') }));
-                }}
-              >
-                <input name="reason" required minLength={3} maxLength={500} placeholder={a.suspendReason} />
-                <button className="button small danger" type="submit" disabled={busy}>
-                  {a.suspend}
-                </button>
-                <button className="button small" type="button" onClick={() => setSuspending(null)}>
-                  {t.common.cancel}
-                </button>
-              </form>
-            )}
-          </li>
-        ))}
-      </ul>
+      <div className="panel flush">
+        {data && !data.items.length ? (
+          <Empty t={t} />
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{a.name}</th>
+                  <th>{a.contact}</th>
+                  <th>{a.roles}</th>
+                  <th>{a.status}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {data?.items.map((u) => (
+                  <tr key={u.id}>
+                    <td>
+                      <span className="who">
+                        <span className="avatar sm" aria-hidden="true">
+                          {u.fullName.trim().charAt(0).toUpperCase()}
+                        </span>
+                        <strong>{u.fullName}</strong>
+                      </span>
+                    </td>
+                    <td dir="ltr" className="start">
+                      {u.phone ?? u.email}
+                    </td>
+                    <td>
+                      <span className="role-tags">
+                        {u.roles.map((r) => (
+                          <span key={r} className="role-tag">
+                            {r}
+                          </span>
+                        ))}
+                      </span>
+                    </td>
+                    <td>
+                      <Pill tone={u.status === 'ACTIVE' ? 'good' : 'critical'}>{u.status}</Pill>
+                    </td>
+                    <td>
+                      {u.status === 'ACTIVE' && suspending !== u.id && !u.roles.includes('ADMIN') && (
+                        <button className="button small danger" type="button" onClick={() => setSuspending(u.id)}>
+                          {a.suspend}
+                        </button>
+                      )}
+                      {u.status === 'SUSPENDED' && (
+                        <button className="button small" type="button" disabled={busy} onClick={() => run(() => api.post(`/admin/users/${u.id}/reactivate`))}>
+                          {a.reactivate}
+                        </button>
+                      )}
+                      {suspending === u.id && (
+                        <form
+                          className="form inline"
+                          onSubmit={(e: FormEvent<HTMLFormElement>) => {
+                            e.preventDefault();
+                            void run(() => api.post(`/admin/users/${u.id}/suspend`, { reason: String(new FormData(e.currentTarget).get('reason') ?? '') }));
+                          }}
+                        >
+                          <input name="reason" required minLength={3} maxLength={500} placeholder={a.suspendReason} />
+                          <button className="button small danger" type="submit" disabled={busy}>
+                            {a.suspend}
+                          </button>
+                          <button className="button small" type="button" onClick={() => setSuspending(null)}>
+                            {t.common.cancel}
+                          </button>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
       <Pager t={t} page={page} data={data} setPage={setPage} />
     </div>
   );
 }
+
+/* ---------- Audit ---------- */
 
 interface AuditRow {
   id: string;
@@ -617,41 +916,48 @@ function Audit({ locale, t, isAdmin }: TabProps) {
   const [page, setPage] = useState(1);
   const [action, setAction] = useState('');
   const { data } = useLoad<Page<AuditRow>>(isAdmin ? `/admin/audit-logs?page=${page}&pageSize=50${action ? `&action=${encodeURIComponent(action)}` : ''}` : null, locale);
-  if (!isAdmin) return <p className="muted">{a.forbidden}</p>;
+  if (!isAdmin) return <p className="empty">{a.forbidden}</p>;
   return (
-    <div className="stack">
-      <label>
-        {a.action}
-        <input value={action} onChange={(e) => { setAction(e.target.value.trim()); setPage(1); }} placeholder="booking.completed" dir="ltr" />
-      </label>
-      <table className="table">
-        <thead>
-          <tr>
-            <th>{a.when}</th>
-            <th>{a.action}</th>
-            <th>{a.actor}</th>
-            <th>{a.entity}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data?.items.map((r) => (
-            <tr key={r.id}>
-              <td>
-                <small>{dateTime(r.createdAt, locale)}</small>
-              </td>
-              <td dir="ltr">{r.action}</td>
-              <td dir="ltr">
-                <small>{r.actorId?.slice(0, 8) ?? '—'}</small>
-              </td>
-              <td dir="ltr">
-                <small>
-                  {r.entityType} {r.entityId?.slice(0, 8)}
-                </small>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="admin-stack">
+      <div className="toolbar">
+        <label>
+          {a.action}
+          <input value={action} onChange={(e) => { setAction(e.target.value.trim()); setPage(1); }} placeholder="booking.completed" dir="ltr" />
+        </label>
+      </div>
+      <div className="panel flush">
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{a.when}</th>
+                <th>{a.action}</th>
+                <th>{a.actor}</th>
+                <th>{a.entity}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data?.items.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <small className="muted">{dateTime(r.createdAt, locale)}</small>
+                  </td>
+                  <td dir="ltr" className="start">
+                    <code className="code">{r.action}</code>
+                  </td>
+                  <td dir="ltr" className="start mono">
+                    {r.actorId?.slice(0, 8) ?? '—'}
+                  </td>
+                  <td dir="ltr" className="start mono">
+                    {r.entityType} {r.entityId?.slice(0, 8)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {data && !data.items.length && <Empty t={t} />}
+      </div>
       <Pager t={t} page={page} data={data} setPage={setPage} />
     </div>
   );
