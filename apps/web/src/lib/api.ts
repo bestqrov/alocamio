@@ -31,12 +31,14 @@ async function send<T>(method: string, path: string, body?: unknown, retried = f
   try {
     const headers: Record<string, string> = {};
     if (method !== 'GET') headers['x-csrf-token'] = await csrfToken();
-    if (body !== undefined) headers['content-type'] = 'application/json';
+    // FormData sets its own multipart boundary header.
+    const isForm = body instanceof FormData;
+    if (body !== undefined && !isForm) headers['content-type'] = 'application/json';
     res = await fetch(`/api/v1${path}`, {
       method,
       credentials: 'same-origin',
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, 'network');
@@ -53,6 +55,7 @@ async function send<T>(method: string, path: string, body?: unknown, retried = f
   }
 
   const data: unknown = res.status === 204 ? undefined : await res.json().catch(() => undefined);
+  if (res.status === 413) throw new ApiError(413, 'file_too_large');
   if (!res.ok) {
     const d = (data ?? {}) as { message?: unknown; issues?: { path: string; code: string }[] };
     const code = res.status === 429 ? 'rate_limited' : typeof d.message === 'string' ? d.message : 'generic';
@@ -64,4 +67,8 @@ async function send<T>(method: string, path: string, body?: unknown, retried = f
 export const api = {
   get: <T>(path: string) => send<T>('GET', path),
   post: <T>(path: string, body?: unknown) => send<T>('POST', path, body),
+  put: <T>(path: string, body?: unknown) => send<T>('PUT', path, body),
+  patch: <T>(path: string, body?: unknown) => send<T>('PATCH', path, body),
+  del: (path: string) => send<void>('DELETE', path),
+  upload: <T>(path: string, form: FormData) => send<T>('POST', path, form),
 };

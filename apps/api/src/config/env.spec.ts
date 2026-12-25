@@ -1,10 +1,11 @@
 import { loadEnv } from './env';
 
-const base = { DATABASE_URL: 'postgres://x', JWT_ACCESS_SECRET: 'a'.repeat(32) };
+const base = { DATABASE_URL: 'postgres://x', JWT_ACCESS_SECRET: 'a'.repeat(32), STORAGE_SIGNING_SECRET: 's'.repeat(32) };
 
 describe('loadEnv', () => {
   it('fails fast on a missing or weak secret', () => {
-    expect(() => loadEnv({ DATABASE_URL: 'postgres://x' })).toThrow(/JWT_ACCESS_SECRET/);
+    expect(() => loadEnv({ DATABASE_URL: 'postgres://x', STORAGE_SIGNING_SECRET: 's'.repeat(32) })).toThrow(/JWT_ACCESS_SECRET/);
+    expect(() => loadEnv({ ...base, STORAGE_SIGNING_SECRET: base.JWT_ACCESS_SECRET })).toThrow(/must differ/);
     expect(() => loadEnv({ ...base, JWT_ACCESS_SECRET: 'short' })).toThrow(/at least 32/);
   });
 

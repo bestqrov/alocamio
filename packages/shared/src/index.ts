@@ -2,3 +2,4 @@ export * from './constants';
 export * from './roles';
 export * from './phone';
 export * from './auth';
+export * from './fleet';

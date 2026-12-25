@@ -5,7 +5,13 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
 
 ## Status
 
-**Phase 1 (Foundation)** is done: sign-up, sign-in, sessions, RBAC, audit log, the admin user-management endpoints, and the web shell in Arabic and French.
+- **Phase 1 (Foundation)** is done: sign-up, sign-in, sessions, RBAC, audit log, the admin user-management endpoints, and the web shell in Arabic and French.
+- **Phase 2 (Profiles & Vehicles)** is done:
+  - Profile editing, and a carrier profile with a verified badge that only an admin can grant.
+  - Companies with OWNER, MANAGER and DRIVER members. Invited people must accept before they see anything.
+  - Vehicles with their capacity, owned either by one carrier or by one company.
+  - Private vehicle documents, opened only through signed links that expire.
+  - Admin review of carriers, companies, vehicles and documents. Every decision is audited.
 
 ## Layout
 
@@ -46,11 +52,13 @@ npm run typecheck
 
 By default, the integration tests start their own temporary PostgreSQL. To use a disposable database of your own instead, set `TEST_DATABASE_URL`. Its contents will be overwritten.
 
-## Security model (Phase 1)
+## Security model
 
 - Passwords are hashed with Argon2id (19 MiB, t=2).
 - Sessions use httpOnly cookies: a JWT access token that lasts 15 minutes, and an opaque refresh token that lasts 30 days. Only the SHA-256 hash of the refresh token is stored.
 - Refresh tokens rotate each time they are used. If an old refresh token is presented again, every session in its family is revoked.
 - CSRF uses the double-submit method: the `ac_csrf` cookie must match the `x-csrf-token` header on every POST, PUT, PATCH and DELETE.
 - Roles are loaded from the database on every request, so granting a role, revoking a role or suspending an account takes effect immediately.
+- Uploaded files are checked by their real content and extension (PDF, JPEG, PNG, WebP; 10 MB max) and stored under random names outside any public folder (`STORAGE_DIR`). They can only be downloaded through a signed link that expires after 5 minutes, and every link issued is audited.
+- Users only see their own vehicles, or those of companies they are an active member of. Other ids return 404.
 - Sign-in and sign-up are rate-limited. Logs hide cookies and credentials. Helmet sets the security headers, and CORS only accepts the origins on the allow-list.

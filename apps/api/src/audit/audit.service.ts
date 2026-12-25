@@ -13,7 +13,26 @@ export type AuditAction =
   | 'admin.role.revoked'
   | 'admin.user.suspended'
   | 'admin.user.reactivated'
-  | 'admin.created';
+  | 'admin.created'
+  | 'profile.updated'
+  | 'carrier.profile.saved'
+  | 'admin.carrier.reviewed'
+  | 'company.created'
+  | 'company.updated'
+  | 'company.member.invited'
+  | 'company.member.accepted'
+  | 'company.member.declined'
+  | 'company.member.removed'
+  | 'admin.company.reviewed'
+  | 'vehicle.created'
+  | 'vehicle.updated'
+  | 'vehicle.deactivated'
+  | 'vehicle.driver.assigned'
+  | 'admin.vehicle.reviewed'
+  | 'vehicle.document.uploaded'
+  | 'vehicle.document.deleted'
+  | 'vehicle.document.accessed'
+  | 'admin.document.reviewed';
 
 export interface AuditEntry {
   action: AuditAction;

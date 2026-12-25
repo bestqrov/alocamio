@@ -90,6 +90,11 @@ input[type='text'],
 input[type='tel'],
 input[type='email'],
 input[type='password'],
+input[type='number'],
+input[type='date'],
+input[type='file'],
+select,
+textarea,
 input:not([type]) {
   font: inherit;
   min-height: 3rem;
@@ -185,4 +190,119 @@ input:focus-visible,
 .big {
   font-size: 1.25rem;
   font-weight: 700;
+}
+
+h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 4.5rem;
+  padding: 0.75rem;
+  border: 2px solid var(--green);
+  border-radius: var(--radius);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.grid3 {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.grid3 legend {
+  font-weight: 600;
+  margin-block-end: 0.35rem;
+}
+
+.badge {
+  display: inline-block;
+  width: fit-content;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  background: #f1f1f1;
+  color: var(--muted);
+}
+
+.badge.verified,
+.badge.approved {
+  background: #e3f4ea;
+  color: var(--green);
+}
+
+.badge.rejected {
+  background: #fbe9e8;
+  color: var(--danger);
+}
+
+.badge.pending,
+.badge.pending_verification {
+  background: #fff6d6;
+  color: #7a5a00;
+}
+
+.button.small {
+  min-height: 2.5rem;
+  padding-inline: 0.8rem;
+  font-size: 0.95rem;
+}
+
+.button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
 }

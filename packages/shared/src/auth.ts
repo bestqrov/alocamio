@@ -5,7 +5,7 @@ import { PASSWORD_MAX, PASSWORD_MIN } from './constants';
 
 export { PASSWORD_MIN, PASSWORD_MAX };
 
-const phoneField = z
+export const phoneField = z
   .string()
   .trim()
   .transform((value, ctx) => {
@@ -17,7 +17,7 @@ const phoneField = z
     return normalized;
   });
 
-const emailField = z.string().trim().toLowerCase().pipe(z.email({ message: 'invalid_email' }).max(254));
+export const emailField = z.string().trim().toLowerCase().pipe(z.email({ message: 'invalid_email' }).max(254));
 
 const passwordField = z
   .string()

@@ -2,7 +2,7 @@ import { JwtService } from '@nestjs/jwt';
 import { loadEnv } from '../config/env';
 import { TokenService } from './token.service';
 
-const env = loadEnv({ DATABASE_URL: 'postgres://x', JWT_ACCESS_SECRET: 'a'.repeat(32), NODE_ENV: 'test' });
+const env = loadEnv({ DATABASE_URL: 'postgres://x', JWT_ACCESS_SECRET: 'a'.repeat(32), STORAGE_SIGNING_SECRET: 's'.repeat(32), NODE_ENV: 'test' });
 
 describe('TokenService', () => {
   const jwt = new JwtService();

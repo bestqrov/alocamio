@@ -1,56 +1,7 @@
-import 'reflect-metadata';
-import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { AppModule } from '../src/app.module';
-import { configureApp } from '../src/bootstrap';
-import { loadEnv } from '../src/config/env';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { PasswordService } from '../src/auth/password.service';
-import { AuditService } from '../src/audit/audit.service';
-import { createAdmin } from '../src/users/create-admin';
-
-const PASSWORD = 'a-long-test-password';
-let seq = 0;
-/** Unique Moroccan mobile number per call: 0600000001, 0600000002, … */
-const nextPhone = () => `06${String(++seq).padStart(8, '0')}`;
-
-async function buildApp(overrides: Record<string, string> = {}) {
-  const env = loadEnv({
-    NODE_ENV: 'test',
-    DATABASE_URL: process.env.DATABASE_URL,
-    JWT_ACCESS_SECRET: 'integration-test-secret-0123456789abcdef',
-    LOG_LEVEL: 'silent',
-    COOKIE_SECURE: 'false',
-    ENABLE_SWAGGER: 'false',
-    AUTH_RATE_LIMIT_PER_MINUTE: '1000',
-    ...overrides,
-  });
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] }).compile();
-  const app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false, bufferLogs: true });
-  configureApp(app, env);
-  await app.init();
-  return app;
-}
-
-/** A browser-like client: keeps cookies and sends the CSRF header like the web app does. */
-async function client(app: NestExpressApplication) {
-  const agent = request.agent(app.getHttpServer());
-  const { body } = await agent.get('/api/v1/auth/csrf').expect(200);
-  const csrf: string = body.csrfToken;
-  return {
-    agent,
-    get: (url: string) => agent.get(url),
-    post: (url: string, data?: object) => agent.post(url).set('x-csrf-token', csrf).send(data),
-    del: (url: string) => agent.delete(url).set('x-csrf-token', csrf),
-  };
-}
-
-function cookieValue(res: request.Response, name: string): string | undefined {
-  const raw = res.headers['set-cookie'] as unknown as string[] | undefined;
-  const line = raw?.find((c) => c.startsWith(`${name}=`));
-  return line?.split(';')[0]?.slice(name.length + 1);
-}
+import { PASSWORD, buildApp, client, cookieValue, nextPhone, signInAdmin as adminOf, signUp as signUpIn } from './helpers';
 
 describe('Phase 1 — auth, RBAC, audit (integration)', () => {
   let app: NestExpressApplication;
@@ -65,23 +16,8 @@ describe('Phase 1 — auth, RBAC, audit (integration)', () => {
     await app.close();
   });
 
-  async function signUp(extra: object = {}) {
-    const c = await client(app);
-    const phone = nextPhone();
-    const res = await c.post('/api/v1/auth/register', { fullName: 'Test User', phone, password: PASSWORD, ...extra });
-    return { c, res, phone };
-  }
-
-  async function signInAdmin() {
-    const email = `admin${++seq}@alocamio.test`;
-    await createAdmin(
-      { prisma, passwords: app.get(PasswordService), audit: app.get(AuditService) },
-      { fullName: 'Admin', email, password: 'admin-password-long-enough' },
-    );
-    const c = await client(app);
-    const res = await c.post('/api/v1/auth/login', { identifier: email, password: 'admin-password-long-enough' }).expect(200);
-    return { c, id: res.body.user.id as string };
-  }
+  const signUp = (extra: object = {}) => signUpIn(app, extra);
+  const signInAdmin = () => adminOf(app);
 
   describe('registration', () => {
     it('creates a customer, sets httpOnly cookies and never returns the password hash', async () => {

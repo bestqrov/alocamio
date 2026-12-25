@@ -24,6 +24,11 @@ const envSchema = z.object({
   ENABLE_SWAGGER: bool.optional(),
   /** Requests per minute per IP on sign-in/sign-up routes. */
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
+  /** Private file storage directory, outside any public web root. */
+  STORAGE_DIR: z.string().min(1).default('.data/uploads'),
+  /** Signs short-lived download URLs for private files. Must differ from JWT_ACCESS_SECRET. */
+  STORAGE_SIGNING_SECRET: z.string().min(32, 'STORAGE_SIGNING_SECRET must be at least 32 characters'),
+  SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
 });
 
 export type Env = Omit<z.output<typeof envSchema>, 'COOKIE_SECURE' | 'ENABLE_SWAGGER'> & {
@@ -38,6 +43,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
   const e = parsed.data;
+  if (e.STORAGE_SIGNING_SECRET === e.JWT_ACCESS_SECRET) {
+    throw new Error('Invalid environment configuration:\n  - STORAGE_SIGNING_SECRET must differ from JWT_ACCESS_SECRET');
+  }
   const isDevLike = e.NODE_ENV !== 'production';
   return {
     ...e,

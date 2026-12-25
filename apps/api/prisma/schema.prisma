@@ -49,6 +49,12 @@ model User {
   sessions  AuthSession[]
   auditLogs AuditLog[]
 
+  carrierProfile   CarrierProfile?
+  companyMembers   CompanyMember[]   @relation("MemberUser")
+  ownedVehicles    Vehicle[]         @relation("VehicleOwner")
+  assignedVehicles Vehicle[]         @relation("VehicleDriver")
+  uploadedDocs     VehicleDocument[] @relation("DocUploader")
+
   @@index([status])
   @@index([createdAt])
   @@map("users")
@@ -104,4 +110,187 @@ model AuditLog {
   @@index([createdAt])
   @@index([entityType, entityId])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 — carriers, companies, vehicles, documents
+// ---------------------------------------------------------------------------
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum VehicleCategory {
+  TRIPORTEUR
+  SMALL_UTILITY
+  PICKUP
+  CAMIONNETTE
+  FOURGON
+  TRUCK
+  SPECIALIZED_TRUCK
+  REFRIGERATED_TRUCK
+}
+
+enum VehicleStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  /// Retired by its owner. Kept for history; never hard-deleted.
+  INACTIVE
+}
+
+enum VehicleDocumentType {
+  CARTE_GRISE
+  INSURANCE
+  TECHNICAL_INSPECTION
+  TRANSPORT_AUTHORIZATION
+  OTHER
+}
+
+enum DocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CompanyMemberRole {
+  OWNER
+  MANAGER
+  DRIVER
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  DECLINED
+  REMOVED
+}
+
+/// Public-facing carrier profile. The "verified" badge is granted only by an admin.
+model CarrierProfile {
+  userId          String             @id @map("user_id") @db.Uuid
+  displayName     String?            @map("display_name") @db.VarChar(80)
+  baseCity        String             @map("base_city") @db.VarChar(80)
+  bio             String?            @db.VarChar(500)
+  whatsappPhone   String?            @map("whatsapp_phone") @db.VarChar(20)
+  status          VerificationStatus @default(PENDING)
+  rejectionReason String?            @map("rejection_reason") @db.VarChar(500)
+  verifiedAt      DateTime?          @map("verified_at") @db.Timestamptz(3)
+  verifiedById    String?            @map("verified_by_id") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("carrier_profiles")
+}
+
+model Company {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  legalName       String             @map("legal_name") @db.VarChar(120)
+  tradeName       String?            @map("trade_name") @db.VarChar(120)
+  /// Identifiant Commun de l'Entreprise (15 digits)
+  ice             String?            @unique @db.Char(15)
+  city            String             @db.VarChar(80)
+  phone           String             @db.VarChar(20)
+  status          VerificationStatus @default(PENDING)
+  rejectionReason String?            @map("rejection_reason") @db.VarChar(500)
+  verifiedAt      DateTime?          @map("verified_at") @db.Timestamptz(3)
+  verifiedById    String?            @map("verified_by_id") @db.Uuid
+  createdById     String             @map("created_by_id") @db.Uuid
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members  CompanyMember[]
+  vehicles Vehicle[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("companies")
+}
+
+model CompanyMember {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  companyId   String            @map("company_id") @db.Uuid
+  userId      String            @map("user_id") @db.Uuid
+  role        CompanyMemberRole
+  status      MembershipStatus
+  invitedById String?           @map("invited_by_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation("MemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, userId])
+  @@index([userId, status])
+  @@map("company_members")
+}
+
+/// Owned either by one carrier (owner_user_id) or by one company (company_id), never both: enforced by a CHECK.
+model Vehicle {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  ownerUserId      String?         @map("owner_user_id") @db.Uuid
+  companyId        String?         @map("company_id") @db.Uuid
+  assignedDriverId String?         @map("assigned_driver_id") @db.Uuid
+  category         VehicleCategory
+  /// Normalised (upper-case, dash-separated)
+  plateNumber      String          @unique @map("plate_number") @db.VarChar(16)
+  make             String?         @db.VarChar(40)
+  model            String?         @db.VarChar(40)
+  year             Int?            @db.SmallInt
+  maxWeightKg      Int             @map("max_weight_kg")
+  cargoLengthCm    Int?            @map("cargo_length_cm")
+  cargoWidthCm     Int?            @map("cargo_width_cm")
+  cargoHeightCm    Int?            @map("cargo_height_cm")
+  refrigerated     Boolean         @default(false)
+  minTempC         Int?            @map("min_temp_c") @db.SmallInt
+  maxTempC         Int?            @map("max_temp_c") @db.SmallInt
+  status           VehicleStatus   @default(PENDING_VERIFICATION)
+  rejectionReason  String?         @map("rejection_reason") @db.VarChar(500)
+  verifiedAt       DateTime?       @map("verified_at") @db.Timestamptz(3)
+  verifiedById     String?         @map("verified_by_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner          User?             @relation("VehicleOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  company        Company?          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignedDriver User?             @relation("VehicleDriver", fields: [assignedDriverId], references: [id], onDelete: SetNull)
+  documents      VehicleDocument[]
+
+  @@index([ownerUserId])
+  @@index([companyId])
+  @@index([status])
+  @@index([category])
+  @@index([createdAt])
+  @@map("vehicles")
+}
+
+/// Files live in private storage under a random key; never in a public path.
+model VehicleDocument {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  vehicleId       String              @map("vehicle_id") @db.Uuid
+  type            VehicleDocumentType
+  storageKey      String              @unique @map("storage_key") @db.VarChar(200)
+  mimeType        String              @map("mime_type") @db.VarChar(100)
+  sizeBytes       Int                 @map("size_bytes")
+  sha256          String              @db.Char(64)
+  expiresOn       DateTime?           @map("expires_on") @db.Date
+  status          DocumentStatus      @default(PENDING)
+  rejectionReason String?             @map("rejection_reason") @db.VarChar(500)
+  reviewedAt      DateTime?           @map("reviewed_at") @db.Timestamptz(3)
+  reviewedById    String?             @map("reviewed_by_id") @db.Uuid
+  uploadedById    String              @map("uploaded_by_id") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  vehicle    Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  uploadedBy User    @relation("DocUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([vehicleId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("vehicle_documents")
 }

@@ -10,6 +10,10 @@ import { PrismaModule } from './prisma/prisma.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
+import { StorageModule } from './storage/storage.module';
+import { CarriersModule } from './carriers/carriers.module';
+import { CompaniesModule } from './companies/companies.module';
+import { VehiclesModule } from './vehicles/vehicles.module';
 import { HealthController } from './health.controller';
 import { AUTH_RATE_LIMIT } from './common/decorators';
 
@@ -51,6 +55,10 @@ export class AppModule {
         AuditModule,
         AuthModule,
         UsersModule,
+        StorageModule,
+        CarriersModule,
+        CompaniesModule,
+        VehiclesModule,
       ],
       controllers: [HealthController],
       // Throttling runs before authentication so floods never reach the database.
