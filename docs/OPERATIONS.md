@@ -13,6 +13,17 @@ How to deploy, back up, restore and watch the production stack. The launch gate 
 
 The file is `infra/docker-compose.prod.yml`. On Coolify, create a **Docker Compose** resource that points at this repository and this file. Put a domain on `web` only. Coolify's Traefik terminates TLS, so keep `TRUST_PROXY_HOPS=1`.
 
+### Using a database managed by Coolify
+
+Use `infra/docker-compose.coolify.yml` instead. It is the same stack without the `postgres` service.
+
+1. Set `DATABASE_URL` in the resource's secrets to the database's **internal** URL (`postgres://…@<internal-host>:5432/…`). Never put it in Git.
+2. Turn on **Connect to Predefined Network** on the compose resource, so the API can resolve the database's internal host.
+3. **PostGIS is required.** The first migration runs `CREATE EXTENSION postgis`. Coolify's default `postgres` image does not include it. Before the first deployment, check in the database terminal:
+   `SELECT name FROM pg_available_extensions WHERE name = 'postgis';`
+   If that returns no row, change the database image to `postgis/postgis:17-3.5` in Coolify, then restart it.
+4. Backups: turn on Coolify's scheduled database backups (to S3) instead of the `pg_dump` step of `backup.sh`. Keep backing up the `uploads` volume, or use `STORAGE_DRIVER=s3`.
+
 ## 2. Secrets
 
 Set these as Coolify secrets, or in `infra/.env.production` on the host. That file is git-ignored: never commit it.
