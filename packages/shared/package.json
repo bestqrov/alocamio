@@ -17,6 +17,10 @@
       "types": "./dist/roles.d.ts",
       "default": "./dist/roles.js"
     },
+    "./voice": {
+      "types": "./dist/voice.d.ts",
+      "default": "./dist/voice.js"
+    },
     "./rules": {
       "types": "./dist/rules.d.ts",
       "default": "./dist/rules.js"
@@ -28,7 +32,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/phone.test.js dist/auth.test.js dist/fleet.test.js dist/requests.test.js dist/rules.test.js dist/offers.test.js dist/pricing.test.js"
+    "test": "npm run build && node --test dist/phone.test.js dist/auth.test.js dist/fleet.test.js dist/requests.test.js dist/rules.test.js dist/offers.test.js dist/pricing.test.js dist/voice.test.js"
   },
   "dependencies": {
     "zod": "4.6.7"

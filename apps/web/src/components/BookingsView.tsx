@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { formatMad } from '@alocamio/shared/rules';
+import { whatsappLink } from '@alocamio/shared/voice';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import type { BookingSummary, BookingView, Page, RequestItem } from '@/lib/types';
@@ -83,6 +84,19 @@ export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary
         {other.phone && (
           <a className="button primary" href={`tel:${other.phone}`} dir="ltr">
             📞 {b.call} {other.phone}
+          </a>
+        )}
+        {other.phone && (
+          <a
+            className="button"
+            target="_blank"
+            rel="noopener noreferrer"
+            href={whatsappLink(
+              other.phone,
+              t.share.bookingText.replace('{from}', cityLabel(r.pickupCity, locale)).replace('{to}', cityLabel(r.dropoffCity, locale)).replace('{date}', r.pickupDate ?? ''),
+            )}
+          >
+            💬 {t.share.whatsappContact}
           </a>
         )}
         <p className="muted">

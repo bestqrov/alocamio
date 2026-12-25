@@ -55,7 +55,10 @@ export type AuditAction =
   | 'offer.accepted'
   | 'admin.pricing.created'
   | 'admin.pricing.activated'
-  | 'admin.pricing.deactivated';
+  | 'admin.pricing.deactivated'
+  | 'voice.created'
+  | 'voice.confirmed'
+  | 'voice.discarded';
 
 export interface AuditEntry {
   action: AuditAction;

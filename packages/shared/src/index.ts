@@ -6,3 +6,5 @@ export * from './fleet';
 export * from './requests';
 export * from './offers';
 export * from './pricing';
+export * from './voice';
+export * from './voice-schemas';

@@ -32,6 +32,14 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
   - Return and trip matching is deterministic and uses PostGIS. The pickup and drop-off must both be within `MATCH_CORRIDOR_KM` of the trip's route and in its direction of travel. The dates, the remaining capacity, the accepted cargo and the vehicle must also fit.
   - Every match is shown with its reasons. Off-route distances are rounded to 5 km, so a match never pinpoints an address. Carriers see the matching requests per trip, and customers see the verified carriers passing by.
   - Phase 7 will add an admin screen for pricing rules. Until then, rules are managed through `/api/v1/admin/pricing-rules`.
+- **Phase 6 (Voice & WhatsApp)** is done:
+  - Customers can describe a request, and carriers a trip, by voice or by typing, in Darija, Arabic or French. Typing is always available.
+  - Audio is stored only after the user ticks a consent box, in private storage. The accepted formats are WebM, Ogg and M4A, up to 2 minutes and 3 MB. M4A metadata, where phones can store a location, is erased.
+  - Speech-to-text is pluggable and off by default (`STT_PROVIDER=none`). `openai_compatible` sends audio to a Whisper-style endpoint set in `.env`. If it fails, the user types the text instead.
+  - Cities, dates, weights, vehicle and cargo are extracted by deterministic rules (`packages/shared/src/voice.ts`), not by AI. Unclear values are never guessed: they are left empty and listed (no city, no clear direction, several dates, an unknown amount, "frigo"…). Uncertain values are marked for checking.
+  - The user corrects the text and the summary, then confirms. Only then is a **draft** request (or the trip they reviewed) created. Publishing a request is still a separate step that needs confirmation.
+  - Retention: raw audio is deleted on confirm or discard, or after `VOICE_AUDIO_RETENTION_HOURS` (24 by default). Unconfirmed notes are deleted after `VOICE_NOTE_RETENTION_DAYS` (30 by default). A sweep runs every 15 minutes.
+  - WhatsApp uses official `wa.me` links only, opened by the user: a request summary with its link (no phone number), and a chat link to the other party once a booking exists. There is no automation and no bulk messaging.
 
 ## Layout
 
@@ -39,7 +47,7 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
 |---|---|
 | `apps/api` | NestJS 11 REST API, Prisma 7 with PostgreSQL. Swagger runs at `/api/docs` outside production. |
 | `apps/web` | Next.js 16 PWA. It proxies `/api/*` to the API, so the browser only talks to one origin. |
-| `packages/shared` | Zod schemas, roles, phone normalisation and business rules (publish checklist, cargo fit), shared by the API and the web app. The browser imports only the Zod-free `constants`, `roles` and `rules` entry points. |
+| `packages/shared` | Zod schemas, roles, phone normalisation and business rules (publish checklist, cargo fit), shared by the API and the web app. The browser imports only the Zod-free `constants`, `roles`, `rules` and `voice` entry points. |
 | `infra` | Docker Compose for local PostgreSQL with PostGIS. |
 
 ## Requirements

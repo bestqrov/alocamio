@@ -11,6 +11,7 @@ import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { cityLabel } from './RequestsList';
 import { TripMatches } from './MatchesPanel';
+import { VoiceCapture } from './VoiceCapture';
 
 /** Announce trips (including return trips) with spare capacity, and manage them. */
 export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
@@ -19,6 +20,7 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
   const { data: vehicles } = useLoad<Page<Vehicle>>('/vehicles?pageSize=100', locale);
   const { data: cities } = useLoad<City[]>('/cities', locale);
   const [creating, setCreating] = useState(false);
+  const [byVoice, setByVoice] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [matchesFor, setMatchesFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,10 +83,23 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
 
   return (
     <div className="stack">
-      {!creating && (
-        <button className="button primary" type="button" onClick={() => setCreating(true)} disabled={vehicles !== null && verified.length === 0}>
-          + {tr.new}
-        </button>
+      {!creating && !byVoice && (
+        <div className="row-actions">
+          <button className="button primary" type="button" onClick={() => setCreating(true)} disabled={vehicles !== null && verified.length === 0}>
+            + {tr.new}
+          </button>
+          <button className="button" type="button" onClick={() => setByVoice(true)} disabled={vehicles !== null && verified.length === 0}>
+            {t.voice.byVoice}
+          </button>
+        </div>
+      )}
+      {byVoice && (
+        <>
+          <VoiceCapture locale={locale} t={t} purpose="TRIP" onDone={() => void reload()} />
+          <button className="button" type="button" onClick={() => setByVoice(false)}>
+            {t.common.cancel}
+          </button>
+        </>
       )}
       {vehicles && verified.length === 0 && <p className="muted">{tr.noVehicle}</p>}
       {creating && (

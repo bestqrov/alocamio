@@ -2,11 +2,13 @@ import type { Locale } from './config';
 import { requestsAr, requestsFr } from './requests-dict';
 import { offersAr, offersFr } from './offers-dict';
 import { pricingAr, pricingFr } from './pricing-dict';
+import { voiceAr, voiceFr } from './voice-dict';
 
 const ar = {
   ...requestsAr,
   ...offersAr,
   ...pricingAr,
+  ...voiceAr,
   meta: { title: 'ألو كاميو — النقل ببساطة', description: 'منصة تربط الزبناء بالناقلين في المغرب' },
   nav: { home: 'الرئيسية', login: 'تسجيل الدخول', register: 'إنشاء حساب', account: 'حسابي', otherLocale: 'Français' },
   home: {
@@ -133,6 +135,7 @@ const ar = {
   errors: {
     ...requestsAr.requestErrors,
     ...offersAr.offerErrors,
+    ...voiceAr.voiceErrors,
     generic: 'وقع خطأ. حاول مرة أخرى.',
     not_found: 'غير موجود.',
     plate_exists: 'هذه اللوحة مسجلة من قبل.',
@@ -174,6 +177,7 @@ const fr: Dictionary = {
   ...requestsFr,
   ...offersFr,
   ...pricingFr,
+  ...voiceFr,
   meta: { title: 'ALO CAMIO — Le transport, simplement', description: 'La plateforme qui relie clients et transporteurs au Maroc' },
   nav: { home: 'Accueil', login: 'Connexion', register: 'Créer un compte', account: 'Mon compte', otherLocale: 'العربية' },
   home: {
@@ -300,6 +304,7 @@ const fr: Dictionary = {
   errors: {
     ...requestsFr.requestErrors,
     ...offersFr.offerErrors,
+    ...voiceFr.voiceErrors,
     generic: 'Une erreur est survenue. Réessayez.',
     not_found: 'Introuvable.',
     plate_exists: 'Cette immatriculation est déjà enregistrée.',

@@ -312,3 +312,44 @@ export interface TripMatch {
   request: FeedItem;
   reasons: MatchReason[];
 }
+
+export interface VoiceField<T> {
+  value: T;
+  confidence: 'high' | 'low';
+}
+
+export interface VoiceExtraction {
+  intent: VoiceField<'request' | 'trip'> | null;
+  pickupCity: VoiceField<string> | null;
+  dropoffCity: VoiceField<string> | null;
+  cities: string[];
+  date: VoiceField<string> | null;
+  weightKg: VoiceField<number> | null;
+  vehicleCategory: VoiceField<VehicleCategory> | null;
+  cargoCategories: CargoCategory[];
+  isReturn: boolean;
+  vehicleEmpty: boolean;
+  unclear: string[];
+}
+
+export interface VoiceNote {
+  id: string;
+  purpose: 'REQUEST' | 'TRIP';
+  status: 'PENDING' | 'CONFIRMED' | 'DISCARDED';
+  transcript: string | null;
+  transcriptSource: 'STT' | 'TYPED' | 'EDITED' | null;
+  extraction: VoiceExtraction | null;
+  hasAudio: boolean;
+  durationSec: number | null;
+  audioDeleteBy: string | null;
+  sttAvailable: boolean;
+  requestId: string | null;
+  tripId: string | null;
+}
+
+export interface VoiceConfig {
+  sttAvailable: boolean;
+  audioRetentionHours: number;
+  maxSeconds: number;
+  maxBytes: number;
+}

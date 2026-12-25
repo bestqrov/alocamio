@@ -18,6 +18,7 @@ import { AccountDocumentsModule } from './account-documents/account-documents.mo
 import { RequestsModule } from './requests/requests.module';
 import { OffersModule } from './offers/offers.module';
 import { MatchingModule } from './matching/matching.module';
+import { VoiceModule } from './voice/voice.module';
 import { HealthController } from './health.controller';
 import { AUTH_RATE_LIMIT } from './common/decorators';
 
@@ -67,6 +68,7 @@ export class AppModule {
         RequestsModule,
         OffersModule,
         MatchingModule,
+        VoiceModule,
       ],
       controllers: [HealthController],
       // Throttling runs before authentication so floods never reach the database.

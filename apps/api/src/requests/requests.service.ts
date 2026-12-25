@@ -231,7 +231,8 @@ export class RequestsService {
     return r;
   }
 
-  async create(user: AuthUser, ip: string | null, d: RequestDraft) {
+  /** `within` runs in the same transaction (e.g. to mark the voice note it came from as confirmed). */
+  async create(user: AuthUser, ip: string | null, d: RequestDraft, within?: (tx: Prisma.TransactionClient, requestId: string) => Promise<void>) {
     this.requireCustomer(user);
     await this.assertCities(d);
     const r = await this.prisma.$transaction(async (tx) => {
@@ -240,6 +241,7 @@ export class RequestsService {
       });
       await tx.requestStatusEvent.create({ data: { requestId: created.id, fromStatus: null, toStatus: 'DRAFT', actorId: user.id } });
       await this.audit.log({ action: 'request.created', actorId: user.id, entityType: 'request', entityId: created.id, ip }, tx);
+      if (within) await within(tx, created.id);
       return this.loadFull(tx, created.id);
     });
     return this.ownerView(r);

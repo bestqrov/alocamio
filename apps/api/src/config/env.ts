@@ -31,6 +31,16 @@ const envSchema = z.object({
   SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
   /** How far (km) a request's pickup and drop-off may be from a trip's straight route to count as "on the way". */
   MATCH_CORRIDOR_KM: z.coerce.number().int().min(1).max(200).default(30),
+  /** Raw voice recordings are deleted after confirmation, discard, or this many hours, whichever comes first. */
+  VOICE_AUDIO_RETENTION_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  /** Voice notes (transcripts) that were never confirmed are deleted after this many days. */
+  VOICE_NOTE_RETENTION_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  /** Speech-to-text. 'none' = users type or correct the text themselves (always available). */
+  STT_PROVIDER: z.enum(['none', 'openai_compatible']).default('none'),
+  /** Full URL of an OpenAI-compatible /audio/transcriptions endpoint. */
+  STT_URL: z.url().optional(),
+  STT_API_KEY: z.string().min(1).optional(),
+  STT_MODEL: z.string().min(1).max(80).default('whisper-1'),
 });
 
 export type Env = Omit<z.output<typeof envSchema>, 'COOKIE_SECURE' | 'ENABLE_SWAGGER'> & {
@@ -47,6 +57,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const e = parsed.data;
   if (e.STORAGE_SIGNING_SECRET === e.JWT_ACCESS_SECRET) {
     throw new Error('Invalid environment configuration:\n  - STORAGE_SIGNING_SECRET must differ from JWT_ACCESS_SECRET');
+  }
+  if (e.STT_PROVIDER !== 'none' && (!e.STT_URL || !e.STT_API_KEY)) {
+    throw new Error('Invalid environment configuration:\n  - STT_URL and STT_API_KEY are required when STT_PROVIDER is set');
   }
   const isDevLike = e.NODE_ENV !== 'production';
   return {

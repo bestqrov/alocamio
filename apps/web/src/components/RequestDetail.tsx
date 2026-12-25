@@ -7,6 +7,7 @@ import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
 import { clearDraft } from '@/lib/request-draft';
+import { whatsappLink } from '@alocamio/shared/voice';
 import type { Fit, OwnerRequest, RequestItem, RequestView } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
@@ -110,6 +111,15 @@ export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary
   }
 
   const owner = data.view === 'owner' ? data : null;
+  /** User-initiated share of the summary and link (no phone number): the user picks the contact in WhatsApp. */
+  const share = () => {
+    const text = t.share.requestText
+      .replace('{from}', cityLabel(data.pickupCity, locale))
+      .replace('{to}', cityLabel(data.dropoffCity, locale))
+      .replace('{date}', data.pickupDate ?? '')
+      .replace('{url}', window.location.href);
+    window.open(whatsappLink(null, text), '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <div className="stack">
@@ -183,6 +193,11 @@ export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary
                 {r.deleteDraft}
               </button>
             </>
+          )}
+          {owner.status !== 'DRAFT' && CANCELLABLE.includes(owner.status) && (
+            <button type="button" className="button" onClick={share}>
+              💬 {t.share.whatsapp}
+            </button>
           )}
           {owner.status !== 'DRAFT' && CANCELLABLE.includes(owner.status) && !cancelling && (
             <button type="button" className="button danger" onClick={() => setCancelling(true)}>

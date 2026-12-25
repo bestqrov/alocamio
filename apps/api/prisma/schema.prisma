@@ -49,18 +49,19 @@ model User {
   sessions  AuthSession[]
   auditLogs AuditLog[]
 
-  carrierProfile   CarrierProfile?
-  companyMembers   CompanyMember[]   @relation("MemberUser")
-  ownedVehicles    Vehicle[]         @relation("VehicleOwner")
-  assignedVehicles Vehicle[]         @relation("VehicleDriver")
-  uploadedDocs     VehicleDocument[] @relation("DocUploader")
-  accountDocs      AccountDocument[] @relation("AccountDocOwner")
-  requests         TransportRequest[] @relation("RequestCustomer")
-  mediaAssets      MediaAsset[]       @relation("MediaOwner")
-  trips            Trip[]             @relation("TripCarrier")
-  offers           Offer[]            @relation("OfferCarrier")
-  bookingsAsClient Booking[]          @relation("BookingCustomer")
-  bookingsAsCarrier Booking[]         @relation("BookingCarrier")
+  carrierProfile    CarrierProfile?
+  companyMembers    CompanyMember[]    @relation("MemberUser")
+  ownedVehicles     Vehicle[]          @relation("VehicleOwner")
+  assignedVehicles  Vehicle[]          @relation("VehicleDriver")
+  uploadedDocs      VehicleDocument[]  @relation("DocUploader")
+  accountDocs       AccountDocument[]  @relation("AccountDocOwner")
+  requests          TransportRequest[] @relation("RequestCustomer")
+  mediaAssets       MediaAsset[]       @relation("MediaOwner")
+  trips             Trip[]             @relation("TripCarrier")
+  offers            Offer[]            @relation("OfferCarrier")
+  bookingsAsClient  Booking[]          @relation("BookingCustomer")
+  bookingsAsCarrier Booking[]          @relation("BookingCarrier")
+  voiceNotes        VoiceNote[]
 
   @@index([status])
   @@index([createdAt])
@@ -358,10 +359,10 @@ model City {
   lat    Float
   lng    Float
 
-  pickups  TransportRequest[] @relation("PickupCity")
-  dropoffs TransportRequest[] @relation("DropoffCity")
-  tripsFrom Trip[]           @relation("TripOrigin")
-  tripsTo   Trip[]           @relation("TripDestination")
+  pickups   TransportRequest[] @relation("PickupCity")
+  dropoffs  TransportRequest[] @relation("DropoffCity")
+  tripsFrom Trip[]             @relation("TripOrigin")
+  tripsTo   Trip[]             @relation("TripDestination")
 
   @@map("cities")
 }
@@ -458,6 +459,8 @@ model TransportRequest {
   offers      Offer[]
   booking     Booking?
   pricing     PricingCalculation[]
+
+  voiceNote VoiceNote?
 
   @@index([customerId, createdAt])
   @@index([status, pickupDate])
@@ -597,13 +600,14 @@ model Trip {
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  carrier     User?     @relation("TripCarrier", fields: [carrierUserId], references: [id], onDelete: Restrict)
-  company     Company?  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  vehicle     Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  origin      City      @relation("TripOrigin", fields: [originCityId], references: [id], onDelete: Restrict)
-  destination City      @relation("TripDestination", fields: [destinationCityId], references: [id], onDelete: Restrict)
+  carrier     User?      @relation("TripCarrier", fields: [carrierUserId], references: [id], onDelete: Restrict)
+  company     Company?   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  vehicle     Vehicle    @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  origin      City       @relation("TripOrigin", fields: [originCityId], references: [id], onDelete: Restrict)
+  destination City       @relation("TripDestination", fields: [destinationCityId], references: [id], onDelete: Restrict)
   offers      Offer[]
   bookings    Booking[]
+  voiceNote   VoiceNote?
 
   @@index([status, departureDate])
   @@index([originCityId, destinationCityId])
@@ -740,4 +744,53 @@ model PricingCalculation {
 
   @@index([requestId, createdAt])
   @@map("pricing_calculations")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6: voice notes. Raw audio is kept only until the user confirms or discards the summary,
+// and never longer than VOICE_AUDIO_RETENTION_HOURS. Unconfirmed notes are deleted after VOICE_NOTE_RETENTION_DAYS.
+// ---------------------------------------------------------------------------
+
+enum VoicePurpose {
+  REQUEST
+  TRIP
+}
+
+enum VoiceNoteStatus {
+  PENDING
+  CONFIRMED
+  DISCARDED
+}
+
+model VoiceNote {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  userId           String          @map("user_id") @db.Uuid
+  purpose          VoicePurpose
+  status           VoiceNoteStatus @default(PENDING)
+  /// Set when the user ticked the recording consent box; required whenever audio is stored (CHECK).
+  consentAt        DateTime?       @map("consent_at") @db.Timestamptz(3)
+  audioKey         String?         @map("audio_key") @db.VarChar(80)
+  audioMime        String?         @map("audio_mime") @db.VarChar(40)
+  audioBytes       Int?            @map("audio_bytes")
+  durationSec      Int?            @map("duration_sec") @db.SmallInt
+  audioDeletedAt   DateTime?       @map("audio_deleted_at") @db.Timestamptz(3)
+  transcript       String?         @db.VarChar(2000)
+  /// STT, TYPED or EDITED
+  transcriptSource String?         @map("transcript_source") @db.VarChar(10)
+  sttProvider      String?         @map("stt_provider") @db.VarChar(40)
+  /// Output of the deterministic extractor for the current transcript; suggestions only.
+  extraction       Json?
+  requestId        String?         @unique @map("request_id") @db.Uuid
+  tripId           String?         @unique @map("trip_id") @db.Uuid
+  confirmedAt      DateTime?       @map("confirmed_at") @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  request TransportRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  trip    Trip?             @relation(fields: [tripId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("voice_notes")
 }

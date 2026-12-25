@@ -54,7 +54,8 @@ export class TripsService {
     if (ids.some((id) => !known.has(id))) throw new BadRequestException('unknown_city');
   }
 
-  async create(user: AuthUser, ip: string | null, d: CreateTrip) {
+  /** `within` runs in the same transaction (e.g. to mark the voice note it came from as confirmed). */
+  async create(user: AuthUser, ip: string | null, d: CreateTrip, within?: (tx: Prisma.TransactionClient, tripId: string) => Promise<void>) {
     const vehicle = await this.parties.eligibleVehicle(user, d.vehicleId);
     if (d.capacityKg > vehicle.maxWeightKg) throw new BadRequestException('capacity_exceeds_vehicle');
     if (d.departureDate < moroccoToday()) throw new BadRequestException('departure_in_past');
@@ -79,6 +80,7 @@ export class TripsService {
         include: INCLUDE,
       });
       await this.audit.log({ action: 'trip.created', actorId: user.id, entityType: 'trip', entityId: t.id, metadata: { isReturn: t.isReturn }, ip }, tx);
+      if (within) await within(tx, t.id);
       return t;
     });
     return tripView(trip);

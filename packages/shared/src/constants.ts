@@ -141,3 +141,16 @@ export const MIN_PRICE_CENTIMES = 100;
 export const OFFER_VALIDITY_HOURS = [24, 48, 72, 168] as const;
 export const MAX_OFFER_VALIDITY_HOURS = 336;
 export const DEFAULT_OFFER_VALIDITY_HOURS = 48;
+
+// ---------------------------------------------------------------------------
+// Phase 6: voice notes
+// ---------------------------------------------------------------------------
+
+export const VOICE_PURPOSES = ['REQUEST', 'TRIP'] as const;
+export type VoicePurpose = (typeof VOICE_PURPOSES)[number];
+export const VOICE_NOTE_STATUSES = ['PENDING', 'CONFIRMED', 'DISCARDED'] as const;
+export type VoiceNoteStatus = (typeof VOICE_NOTE_STATUSES)[number];
+/** About two minutes of Opus/AAC speech. */
+export const AUDIO_MAX_BYTES = 3 * 1024 * 1024;
+export const AUDIO_MAX_SECONDS = 120;
+export const VOICE_TRANSCRIPT_MAX = 2000;

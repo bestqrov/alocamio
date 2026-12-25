@@ -475,3 +475,11 @@ ul.tags {
   margin: 0;
   padding: 0;
 }
+
+/* Phase 6: voice notes */
+.voice .recording { font-weight: 600; color: #b42318; }
+.voice .warn { color: #b54708; font-weight: 600; }
+.voice .needs-check select,
+.voice .needs-check input { border-color: #f79009; box-shadow: 0 0 0 2px rgba(247, 144, 9, 0.2); }
+.voice .warnings { list-style: none; padding: 0.75rem 1rem; margin: 0; background: #fffaeb; border: 1px solid #fedf89; border-radius: 8px; color: #93370d; }
+.voice .warnings li + li { margin-top: 0.25rem; }
