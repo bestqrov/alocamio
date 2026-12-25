@@ -7,6 +7,7 @@ import type { MeResponse } from '@alocamio/shared';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
+import { clearDraft } from '@/lib/request-draft';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 
@@ -17,6 +18,7 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
 
   async function logout() {
     await api.post('/auth/logout').catch(() => undefined);
+    clearDraft(window.localStorage);
     router.replace(`/${locale}/login`);
   }
 
@@ -38,10 +40,14 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
   if (!me) return <p>{t.account.loading}</p>;
 
   const isCarrier = me.roles.includes('CARRIER');
+  const isCustomer = me.roles.includes('CUSTOMER');
+  const seesJobs = isCarrier || me.roles.includes('COMPANY');
 
   return (
     <div className="stack">
       <nav className="tiles" aria-label={t.account.title}>
+        {isCustomer && <Link className="tile" href={`/${locale}/requests`}>{t.requests.title}</Link>}
+        {seesJobs && <Link className="tile" href={`/${locale}/jobs`}>{t.jobs.title}</Link>}
         {isCarrier && <Link className="tile" href={`/${locale}/carrier`}>{t.carrier.title}</Link>}
         <Link className="tile" href={`/${locale}/vehicles`}>{t.vehicles.title}</Link>
         <Link className="tile" href={`/${locale}/companies`}>{t.companies.title}</Link>

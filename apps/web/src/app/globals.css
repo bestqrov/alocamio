@@ -306,3 +306,110 @@ textarea {
   border-color: var(--danger);
   color: var(--danger);
 }
+
+/* Phase 3 — requests */
+.ok {
+  color: var(--green);
+  font-weight: 600;
+  margin: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+}
+
+.steps button {
+  min-height: 2.5rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.steps [aria-current='step'] button {
+  border-color: var(--green);
+  background: var(--green);
+  color: #fff;
+  font-weight: 700;
+}
+
+.steps button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+fieldset.card > legend.big {
+  padding-inline: 0.25rem;
+}
+
+.problems {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  color: var(--danger);
+}
+
+.gallery {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.gallery li {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.gallery img,
+.gallery video {
+  width: 100%;
+  height: 7.5rem;
+  object-fit: cover;
+  border-radius: var(--radius);
+  background: #f1f1f1;
+}
+
+.badge.published,
+.badge.offers_received,
+.badge.completed {
+  background: #e3f4ea;
+  color: var(--green);
+}
+
+.badge.cancelled,
+.badge.disputed {
+  background: #fbe9e8;
+  color: var(--danger);
+}
+
+.badge.draft,
+.badge.negotiating,
+.badge.booked {
+  background: #fff6d6;
+  color: #7a5a00;
+}

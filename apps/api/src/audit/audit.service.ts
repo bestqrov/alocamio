@@ -36,7 +36,14 @@ export type AuditAction =
   | 'account.document.uploaded'
   | 'account.document.deleted'
   | 'account.document.accessed'
-  | 'admin.account_document.reviewed';
+  | 'admin.account_document.reviewed'
+  | 'request.created'
+  | 'request.updated'
+  | 'request.published'
+  | 'request.cancelled'
+  | 'request.deleted'
+  | 'request.media.uploaded'
+  | 'request.media.deleted';
 
 export interface AuditEntry {
   action: AuditAction;

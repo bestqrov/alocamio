@@ -1,6 +1,8 @@
 import type { Locale } from './config';
+import { requestsAr, requestsFr } from './requests-dict';
 
 const ar = {
+  ...requestsAr,
   meta: { title: 'ألو كاميو — النقل ببساطة', description: 'منصة تربط الزبناء بالناقلين في المغرب' },
   nav: { home: 'الرئيسية', login: 'تسجيل الدخول', register: 'إنشاء حساب', account: 'حسابي', otherLocale: 'Français' },
   home: {
@@ -125,6 +127,7 @@ const ar = {
   memberRoles: { OWNER: 'مالك', MANAGER: 'مدير', DRIVER: 'سائق' },
   memberStatus: { INVITED: 'مدعو', ACTIVE: 'نشط' },
   errors: {
+    ...requestsAr.requestErrors,
     generic: 'وقع خطأ. حاول مرة أخرى.',
     not_found: 'غير موجود.',
     plate_exists: 'هذه اللوحة مسجلة من قبل.',
@@ -135,8 +138,8 @@ const ar = {
     temperature_range_invalid: 'نطاق الحرارة غير صحيح.',
     refrigerated_category_requires_refrigeration: 'الشاحنة المبردة يجب أن تكون مبردة.',
     file_required: 'اختر ملفاً.',
-    file_too_large: 'الملف أكبر من 10 ميغا.',
-    file_type_not_allowed: 'نوع الملف غير مسموح. استعمل PDF أو JPG أو PNG.',
+    file_too_large: 'الملف كبير جداً (الوثائق والصور: 10 ميغا، الفيديو: 30 ميغا).',
+    file_type_not_allowed: 'نوع الملف غير مسموح. استعمل PDF أو JPG أو PNG أو WebP.',
     file_extension_mismatch: 'امتداد الملف لا يطابق محتواه.',
     approved_document_is_kept: 'لا يمكن حذف وثيقة مقبولة.',
     vehicle_inactive: 'هذه المركبة موقوفة.',
@@ -163,6 +166,7 @@ export type Dictionary = typeof ar;
 
 // Typed as Dictionary: a missing French key is a compile error.
 const fr: Dictionary = {
+  ...requestsFr,
   meta: { title: 'ALO CAMIO — Le transport, simplement', description: 'La plateforme qui relie clients et transporteurs au Maroc' },
   nav: { home: 'Accueil', login: 'Connexion', register: 'Créer un compte', account: 'Mon compte', otherLocale: 'العربية' },
   home: {
@@ -287,6 +291,7 @@ const fr: Dictionary = {
   memberRoles: { OWNER: 'Propriétaire', MANAGER: 'Gestionnaire', DRIVER: 'Chauffeur' },
   memberStatus: { INVITED: 'Invité', ACTIVE: 'Actif' },
   errors: {
+    ...requestsFr.requestErrors,
     generic: 'Une erreur est survenue. Réessayez.',
     not_found: 'Introuvable.',
     plate_exists: 'Cette immatriculation est déjà enregistrée.',
@@ -297,8 +302,8 @@ const fr: Dictionary = {
     temperature_range_invalid: 'Plage de température invalide.',
     refrigerated_category_requires_refrigeration: 'Un camion frigorifique doit être frigorifique.',
     file_required: 'Choisissez un fichier.',
-    file_too_large: 'Le fichier dépasse 10 Mo.',
-    file_type_not_allowed: 'Type de fichier refusé. Utilisez PDF, JPG ou PNG.',
+    file_too_large: 'Fichier trop lourd (documents et photos : 10 Mo, vidéo : 30 Mo).',
+    file_type_not_allowed: 'Type de fichier refusé. Utilisez PDF, JPG, PNG ou WebP.',
     file_extension_mismatch: 'L’extension ne correspond pas au contenu.',
     approved_document_is_kept: 'Un document accepté ne peut pas être supprimé.',
     vehicle_inactive: 'Ce véhicule est retiré.',

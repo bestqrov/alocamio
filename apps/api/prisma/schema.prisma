@@ -55,6 +55,8 @@ model User {
   assignedVehicles Vehicle[]         @relation("VehicleDriver")
   uploadedDocs     VehicleDocument[] @relation("DocUploader")
   accountDocs      AccountDocument[] @relation("AccountDocOwner")
+  requests         TransportRequest[] @relation("RequestCustomer")
+  mediaAssets      MediaAsset[]       @relation("MediaOwner")
 
   @@index([status])
   @@index([createdAt])
@@ -331,4 +333,186 @@ model AccountDocument {
   @@index([companyId])
   @@index([status])
   @@map("account_documents")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 — cities, transport requests, cargo items, media
+// ---------------------------------------------------------------------------
+
+/// Reference list of Moroccan cities, seeded by migration. Coordinates are the city centre.
+model City {
+  id     Int    @id @default(autoincrement())
+  slug   String @unique @db.VarChar(40)
+  nameAr String @map("name_ar") @db.VarChar(60)
+  nameFr String @map("name_fr") @db.VarChar(60)
+  lat    Float
+  lng    Float
+
+  pickups  TransportRequest[] @relation("PickupCity")
+  dropoffs TransportRequest[] @relation("DropoffCity")
+
+  @@map("cities")
+}
+
+enum RequestStatus {
+  DRAFT
+  PUBLISHED
+  OFFERS_RECEIVED
+  NEGOTIATING
+  BOOKED
+  PICKUP_PENDING
+  IN_TRANSIT
+  DELIVERED_PENDING_CONFIRMATION
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum CargoCategory {
+  MOVING
+  FURNITURE
+  APPLIANCES
+  CONSTRUCTION_MATERIALS
+  FOOD_DRY
+  FRESH_PRODUCE
+  FROZEN
+  AGRICULTURAL
+  PARCELS
+  TEXTILES
+  MACHINERY
+  OTHER
+}
+
+enum QuantityUnit {
+  PIECE
+  BOX
+  PALLET
+  BAG
+  CRATE
+  OTHER
+}
+
+enum LoadingResponsibility {
+  CUSTOMER
+  CARRIER
+  SHARED
+}
+
+enum MediaKind {
+  PHOTO
+  VIDEO
+  AUDIO
+}
+
+/// Status changes go only through RequestStateService, which records a RequestStatusEvent each time.
+model TransportRequest {
+  id                       String                 @id @default(uuid(7)) @db.Uuid
+  customerId               String                 @map("customer_id") @db.Uuid
+  status                   RequestStatus          @default(DRAFT)
+  pickupCityId             Int?                   @map("pickup_city_id")
+  pickupAddress            String?                @map("pickup_address") @db.VarChar(200)
+  pickupLat                Float?                 @map("pickup_lat")
+  pickupLng                Float?                 @map("pickup_lng")
+  dropoffCityId            Int?                   @map("dropoff_city_id")
+  dropoffAddress           String?                @map("dropoff_address") @db.VarChar(200)
+  dropoffLat               Float?                 @map("dropoff_lat")
+  dropoffLng               Float?                 @map("dropoff_lng")
+  pickupDate               DateTime?              @map("pickup_date") @db.Date
+  pickupTimeFrom           String?                @map("pickup_time_from") @db.VarChar(5)
+  pickupTimeTo             String?                @map("pickup_time_to") @db.VarChar(5)
+  flexibleDays             Int                    @default(0) @map("flexible_days") @db.SmallInt
+  preferredVehicleCategory VehicleCategory?       @map("preferred_vehicle_category")
+  needsLoading             Boolean                @default(false) @map("needs_loading")
+  needsUnloading           Boolean                @default(false) @map("needs_unloading")
+  loadingBy                LoadingResponsibility? @map("loading_by")
+  notes                    String?                @db.VarChar(1000)
+  declaresRestrictedGoods  Boolean                @default(false) @map("declares_restricted_goods")
+  /// Total declared weight, kept in sync with cargo items on every save.
+  totalWeightKg            Int                    @default(0) @map("total_weight_kg")
+  /// Straight-line (PostGIS geography) distance between pickup and drop-off, set at publish.
+  distanceKm               Int?                   @map("distance_km")
+  publishedAt              DateTime?              @map("published_at") @db.Timestamptz(3)
+  cancelledAt              DateTime?              @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason             String?                @map("cancel_reason") @db.VarChar(500)
+  createdAt                DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer    User                 @relation("RequestCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  pickupCity  City?                @relation("PickupCity", fields: [pickupCityId], references: [id], onDelete: Restrict)
+  dropoffCity City?                @relation("DropoffCity", fields: [dropoffCityId], references: [id], onDelete: Restrict)
+  items       CargoItem[]
+  media       MediaAsset[]
+  events      RequestStatusEvent[]
+
+  @@index([customerId, createdAt])
+  @@index([status, pickupDate])
+  @@index([pickupCityId])
+  @@index([dropoffCityId])
+  @@map("transport_requests")
+}
+
+model CargoItem {
+  id                    String        @id @default(uuid(7)) @db.Uuid
+  requestId             String        @map("request_id") @db.Uuid
+  position              Int           @db.SmallInt
+  category              CargoCategory
+  description           String        @db.VarChar(300)
+  quantity              Int
+  quantityUnit          QuantityUnit  @map("quantity_unit")
+  /// Total weight of the line, in kg
+  weightKg              Int           @map("weight_kg")
+  weightIsEstimate      Boolean       @default(true) @map("weight_is_estimate")
+  lengthCm              Int?          @map("length_cm")
+  widthCm               Int?          @map("width_cm")
+  heightCm              Int?          @map("height_cm")
+  dimensionsAreEstimate Boolean       @default(true) @map("dimensions_are_estimate")
+  fragile               Boolean       @default(false)
+  specialHandling       String?       @map("special_handling") @db.VarChar(300)
+  requiresRefrigeration Boolean       @default(false) @map("requires_refrigeration")
+  minTempC              Int?          @map("min_temp_c") @db.SmallInt
+  maxTempC              Int?          @map("max_temp_c") @db.SmallInt
+
+  request TransportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, position])
+  @@map("cargo_items")
+}
+
+/// Uploaded photo/video/audio. Images are re-encoded (metadata stripped) before storage.
+model MediaAsset {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  ownerId     String    @map("owner_id") @db.Uuid
+  requestId   String?   @map("request_id") @db.Uuid
+  kind        MediaKind
+  storageKey  String    @unique @map("storage_key") @db.VarChar(200)
+  thumbKey    String?   @unique @map("thumb_key") @db.VarChar(200)
+  mimeType    String    @map("mime_type") @db.VarChar(100)
+  sizeBytes   Int       @map("size_bytes")
+  width       Int?
+  height      Int?
+  durationSec Int?      @map("duration_sec") @db.SmallInt
+  sha256      String    @db.Char(64)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner   User              @relation("MediaOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  request TransportRequest? @relation(fields: [requestId], references: [id], onDelete: Restrict)
+
+  @@index([requestId])
+  @@index([ownerId])
+  @@map("media_assets")
+}
+
+model RequestStatusEvent {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  requestId  String         @map("request_id") @db.Uuid
+  fromStatus RequestStatus? @map("from_status")
+  toStatus   RequestStatus  @map("to_status")
+  actorId    String?        @map("actor_id") @db.Uuid
+  reason     String?        @db.VarChar(500)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request TransportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+  @@map("request_status_events")
 }

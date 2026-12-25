@@ -12,6 +12,13 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
   - Vehicles with their capacity, owned either by one carrier or by one company.
   - Private vehicle documents, opened only through signed links that expire.
   - Admin review of carriers, companies, vehicles and documents. Every decision is audited.
+- **Phase 3 (Cargo & Requests)** is done:
+  - Customers build a transport request step by step: route by city (with an optional one-time location), date and time window, cargo lines with weight and size marked as estimated or confirmed, refrigeration, fragility and handling needs.
+  - Drafts are kept on the device first, so nothing is lost offline. They are sent to the server when the connection comes back.
+  - Up to 8 photos and one 30-second video per request. Photos are re-encoded to WebP, which removes EXIF and GPS. Videos have their metadata boxes erased.
+  - Publishing needs an explicit confirmation and a complete request. Restricted or dangerous goods cannot be published.
+  - Every status change goes through one state service and is recorded with its actor, its old and new status and its reason. The straight-line distance is computed with PostGIS.
+  - Verified carriers, and managers of verified companies, see only the requests that one of their verified vehicles can carry, with the reasons it fits. They never see the customer, the street address or the coordinates, and phone numbers are hidden in the notes.
 
 ## Layout
 
@@ -19,14 +26,14 @@ The product specification is in [ALO_CAMIO_SPEC.md](ALO_CAMIO_SPEC.md).
 |---|---|
 | `apps/api` | NestJS 11 REST API, Prisma 7 with PostgreSQL. Swagger runs at `/api/docs` outside production. |
 | `apps/web` | Next.js 16 PWA. It proxies `/api/*` to the API, so the browser only talks to one origin. |
-| `packages/shared` | Zod schemas, roles and phone normalisation, shared by the API and the web app. |
+| `packages/shared` | Zod schemas, roles, phone normalisation and business rules (publish checklist, cargo fit), shared by the API and the web app. The browser imports only the Zod-free `constants`, `roles` and `rules` entry points. |
 | `infra` | Docker Compose for local PostgreSQL with PostGIS. |
 
 ## Requirements
 
 You need Node 20.19 or later and npm 10. You also need one of these:
 - **Docker:** `docker compose -f infra/docker-compose.yml up -d` (PostGIS included; required from Phase 3).
-- **No Docker:** `npm run dev:db` runs a local PostgreSQL in `.data/` on port 5433, without PostGIS.
+- **No Docker (Windows):** run `npm run dev:postgis` once to add PostGIS to the embedded PostgreSQL (run it again after reinstalling `node_modules`). Then `npm run dev:db` runs a local PostgreSQL in `.data/` on port 5433.
 
 ## First run
 
@@ -45,7 +52,7 @@ The public API cannot create admins. Use `admin:create` instead. It reads the pa
 ## Tests
 
 ```bash
-npm test                  # unit tests: shared package and API, no database
+npm test                  # unit tests: shared package, API and web draft store, no database
 npm run test:integration  # full HTTP stack against a real, throw-away PostgreSQL
 npm run typecheck
 ```
@@ -59,6 +66,6 @@ By default, the integration tests start their own temporary PostgreSQL. To use a
 - Refresh tokens rotate each time they are used. If an old refresh token is presented again, every session in its family is revoked.
 - CSRF uses the double-submit method: the `ac_csrf` cookie must match the `x-csrf-token` header on every POST, PUT, PATCH and DELETE.
 - Roles are loaded from the database on every request, so granting a role, revoking a role or suspending an account takes effect immediately.
-- Uploaded files are checked by their real content and extension (PDF, JPEG, PNG, WebP; 10 MB max) and stored under random names outside any public folder (`STORAGE_DIR`). They can only be downloaded through a signed link that expires after 5 minutes, and every link issued is audited.
+- Uploaded files are checked by their real content and extension (documents: PDF, JPEG, PNG, WebP up to 10 MB; request media: JPEG, PNG, WebP up to 10 MB, MP4/MOV up to 30 MB and 30 s) and stored under random names outside any public folder (`STORAGE_DIR`). They can only be downloaded through a signed link that expires after 5 minutes, and every link issued is audited.
 - Users only see their own vehicles, or those of companies they are an active member of. Other ids return 404.
 - Sign-in and sign-up are rate-limited. Logs hide cookies and credentials. Helmet sets the security headers, and CORS only accepts the origins on the allow-list.

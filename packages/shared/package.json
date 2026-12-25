@@ -16,6 +16,10 @@
     "./roles": {
       "types": "./dist/roles.d.ts",
       "default": "./dist/roles.js"
+    },
+    "./rules": {
+      "types": "./dist/rules.d.ts",
+      "default": "./dist/rules.js"
     }
   },
   "files": [
@@ -24,7 +28,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/phone.test.js dist/auth.test.js dist/fleet.test.js"
+    "test": "npm run build && node --test dist/phone.test.js dist/auth.test.js dist/fleet.test.js dist/requests.test.js dist/rules.test.js"
   },
   "dependencies": {
     "zod": "4.6.7"

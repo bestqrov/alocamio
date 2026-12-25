@@ -6,7 +6,7 @@ import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import { ENV, Env } from '../config/env';
 
-const KEY_PATTERN = /^[a-z][a-z-]{1,30}\/[0-9a-f-]{36}\.[a-z]{3,4}$/;
+const KEY_PATTERN = /^[a-z][a-z-]{1,30}\/[0-9a-f-]{36}\.[a-z0-9]{3,4}$/;
 
 export interface SignedFile {
   key: string;
