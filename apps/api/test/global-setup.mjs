@@ -8,8 +8,10 @@ import { freePort, migrate, startPostgres } from '../scripts/local-postgres.mjs'
 export default async function globalSetup() {
   let url = process.env.TEST_DATABASE_URL;
   if (!url) {
+    const dir = join(mkdtempSync(join(tmpdir(), 'alocamio-test-')), 'pg');
+    globalThis.__ALOCAMIO_PG_DIR__ = dir;
     const started = await startPostgres({
-      dir: join(mkdtempSync(join(tmpdir(), 'alocamio-test-')), 'pg'),
+      dir,
       port: await freePort(),
       persistent: false,
       database: 'alocamio_test',

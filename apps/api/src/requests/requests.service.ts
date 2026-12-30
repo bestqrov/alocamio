@@ -183,7 +183,7 @@ export class RequestsService {
 
   /**
    * What a carrier sees before any booking: route by city, dates, load and media.
-   * No customer identity, no street address, no coordinates, and contact details are removed from notes.
+   * No customer identity, no street address, no coordinates, and contact details are removed from every free text.
    */
   carrierView(r: FullRequest) {
     return {
@@ -203,7 +203,7 @@ export class RequestsService {
       totalWeightKg: r.totalWeightKg,
       distanceKm: r.distanceKm,
       publishedAt: r.publishedAt,
-      items: r.items.map((i) => ({ ...publicItem(i), specialHandling: i.specialHandling ? redactContacts(i.specialHandling) : null })),
+      items: r.items.map((i) => ({ ...publicItem(i), description: redactContacts(i.description), specialHandling: i.specialHandling ? redactContacts(i.specialHandling) : null })),
       media: this.media(r.media),
     };
   }

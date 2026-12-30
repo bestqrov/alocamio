@@ -33,6 +33,9 @@ export function OffersPanel({ locale, t, requestId, status, onChanged }: { local
       onChanged();
     } catch (err) {
       setError(errorMessage(t, err));
+      // The offer may have changed under the customer: show its current terms and ask again.
+      setMode(null);
+      await reload();
     } finally {
       setBusy(false);
     }
@@ -40,7 +43,7 @@ export function OffersPanel({ locale, t, requestId, status, onChanged }: { local
 
   const accept = (offer: OfferView) =>
     run(async () => {
-      const res = await api.post<{ bookingId: string }>(`/offers/${offer.id}/accept`, { confirmed: true });
+      const res = await api.post<{ bookingId: string }>(`/offers/${offer.id}/accept`, { confirmed: true, seenUpdatedAt: offer.updatedAt });
       setBookingId(res.bookingId);
     });
 

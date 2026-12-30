@@ -277,6 +277,17 @@ describe('Phase 3 — cargo & requests (integration)', () => {
       expect(bigFeed.body.items.map((x: { id: string }) => x.id)).toContain(heavy);
     });
 
+    it('a preferred class does not hide the request from other suitable vehicles; contacts in descriptions are hidden', async () => {
+      const { c } = await customer();
+      const id = await published(c, { preferredVehicleCategory: 'PICKUP', items: [{ ...sofa, description: 'Canapé, appelez 0612345678 ou ٠٦١٢٣٤٥٦٧٨' }] });
+      const fourgon = await verifiedCarrier();
+      const feed = await fourgon.c.get('/api/v1/requests/available?pageSize=100').expect(200);
+      const hit = feed.body.items.find((x: { id: string }) => x.id === id);
+      expect(hit.fits[0].notes).toContain('category_differs');
+      expect(hit.items[0].description).toBe('Canapé, appelez ••• ou •••');
+      expect((await c.get(`/api/v1/requests/${id}`).expect(200)).body.items[0].description).toContain('0612345678'); // the customer sees their own text
+    });
+
     it('needs a verified carrier with a verified, compatible vehicle', async () => {
       const { c } = await customer();
       const chilled = await published(c, { items: [{ ...fridgeItem, category: 'FROZEN', description: 'Poisson congelé', requiresRefrigeration: true, minTempC: -20, maxTempC: -15 }] });

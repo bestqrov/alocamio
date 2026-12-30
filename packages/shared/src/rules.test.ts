@@ -49,7 +49,11 @@ test('refrigeration and temperature ranges', () => {
 
 test('unverified vehicle and wrong preferred category', () => {
   assert.deepEqual(cargoFit({ ...van, status: 'PENDING_VERIFICATION' }, { items: [sofa] }).problems, ['vehicle_not_verified']);
-  assert.deepEqual(cargoFit(van, { preferredVehicleCategory: 'PICKUP', items: [sofa] }).problems, ['category_mismatch']);
+  const other = cargoFit(van, { preferredVehicleCategory: 'PICKUP', items: [sofa] });
+  assert.equal(other.fits, true); // a preference never hides a vehicle that can carry the load
+  assert.ok(other.notes.includes('category_differs'));
+  assert.deepEqual(cargoFit(van, { preferredVehicleCategory: 'REFRIGERATED_TRUCK', items: [sofa] }).problems, ['refrigeration_required']);
+  assert.deepEqual(cargoFit(van, { preferredVehicleCategory: 'SPECIALIZED_TRUCK', items: [sofa] }).problems, ['category_mismatch']);
   assert.ok(cargoFit(van, { preferredVehicleCategory: 'FOURGON', items: [sofa] }).notes.includes('category_match'));
 });
 
@@ -82,4 +86,18 @@ test('trip compatibility: capacity, categories and date windows', () => {
   assert.deepEqual(tripProblems({ ...trip, status: 'CANCELLED', acceptedCategories: [] }, load), ['trip_not_open']);
   assert.equal(datesOverlap('2027-01-10', 0, '2027-01-10', 0), true);
   assert.equal(datesOverlap('2027-01-10', 0, '2027-01-11', 0), false);
+});
+
+test('the total volume counts every piece, not one', () => {
+  const kangoo: FitVehicle = { ...van, category: 'SMALL_UTILITY', maxWeightKg: 800, cargoLengthCm: 180, cargoWidthCm: 120, cargoHeightCm: 110 };
+  const box = { weightKg: 200, lengthCm: 100, widthCm: 100, heightCm: 100, requiresRefrigeration: false };
+  assert.deepEqual(cargoFit(kangoo, { items: [{ ...box, quantity: 20 }] }).problems, ['over_capacity_volume']);
+  assert.equal(cargoFit(kangoo, { items: [{ ...box, quantity: 2 }] }).fits, true);
+  assert.equal(cargoFit(kangoo, { items: [box] }).fits, true);
+  assert.deepEqual(cargoFit(kangoo, { items: [{ ...box, quantity: 2 }, box] }).problems, ['over_capacity_volume']);
+});
+
+test('hides phone numbers typed with Arabic digits', () => {
+  assert.equal(redactContacts('عيط ليا ٠٦١٢٣٤٥٦٧٨'), 'عيط ليا •••');
+  assert.equal(redactContacts('٣ كراتن'), '٣ كراتن');
 });

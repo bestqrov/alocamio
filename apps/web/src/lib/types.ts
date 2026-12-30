@@ -237,6 +237,8 @@ export interface OfferView {
   validUntil: string;
   counterPriceCentimes: number | null;
   createdAt: string;
+  /** Sent back on acceptance, so only the offer as displayed can be accepted. */
+  updatedAt: string;
   carrier: { kind: 'carrier' | 'company'; name: string; verified: boolean };
   vehicle: { id?: string; category: VC; maxWeightKg: number; refrigerated: boolean; plateNumber?: string };
   trip: { id?: string; isReturn: boolean; departureDate: string; origin?: City; destination?: City } | null;

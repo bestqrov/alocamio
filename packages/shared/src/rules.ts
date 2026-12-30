@@ -46,7 +46,10 @@ export interface FitVehicle {
 }
 
 export interface FitItem {
+  /** Total weight of the line. */
   weightKg: number;
+  /** Number of pieces; the dimensions below are those of one piece. */
+  quantity?: number;
   lengthCm?: number | null;
   widthCm?: number | null;
   heightCm?: number | null;
@@ -67,9 +70,10 @@ export type FitProblem =
   | 'temperature_not_supported'
   | 'temperature_conflict'
   | 'item_too_large'
+  | 'over_capacity_volume'
   | 'category_mismatch';
 
-export type FitNote = 'weight_within_capacity' | 'refrigerated' | 'category_match' | 'dimensions_fit' | 'dimensions_unverified';
+export type FitNote = 'weight_within_capacity' | 'refrigerated' | 'category_match' | 'category_differs' | 'dimensions_fit' | 'dimensions_unverified';
 
 export interface FitResult {
   fits: boolean;
@@ -116,17 +120,25 @@ export function cargoFit(vehicle: FitVehicle, load: FitLoad): FitResult {
   }
 
   const box = sortedDims(vehicle.cargoLengthCm, vehicle.cargoWidthCm, vehicle.cargoHeightCm);
-  const measured = load.items.map((i) => sortedDims(i.lengthCm, i.widthCm, i.heightCm)).filter((d): d is number[] => d !== null);
+  const volume = (d: number[]) => d[0]! * d[1]! * d[2]!;
+  const measured = load.items.flatMap((i) => {
+    const dims = sortedDims(i.lengthCm, i.widthCm, i.heightCm);
+    return dims ? [{ dims, quantity: i.quantity ?? 1 }] : [];
+  });
   if (measured.length) {
     if (!box) notes.push('dimensions_unverified');
-    else if (measured.some((d) => d.some((v, k) => v > box[k]!))) problems.push('item_too_large');
+    else if (measured.some((m) => m.dims.some((v, k) => v > box[k]!))) problems.push('item_too_large');
+    // Only a certain "no": the pieces take more room than the whole cargo space, before any packing loss.
+    else if (measured.reduce((s, m) => s + volume(m.dims) * m.quantity, 0) > volume(box)) problems.push('over_capacity_volume');
     else notes.push('dimensions_fit');
   }
 
-  if (load.preferredVehicleCategory) {
-    if (load.preferredVehicleCategory !== vehicle.category) problems.push('category_mismatch');
-    else notes.push('category_match');
-  }
+  // The preferred class is a wish, not a filter, except where it says what the cargo needs: cold, or special equipment.
+  const preferred = load.preferredVehicleCategory;
+  if (preferred === 'REFRIGERATED_TRUCK' && !vehicle.refrigerated) {
+    if (!problems.includes('refrigeration_required')) problems.push('refrigeration_required');
+  } else if (preferred === 'SPECIALIZED_TRUCK' && vehicle.category !== preferred) problems.push('category_mismatch');
+  else if (preferred) notes.push(preferred === vehicle.category ? 'category_match' : 'category_differs');
 
   return {
     fits: problems.length === 0,
@@ -137,12 +149,13 @@ export function cargoFit(vehicle: FitVehicle, load: FitLoad): FitResult {
   };
 }
 
-const PHONE_LIKE = /(?:\+|00)?\d[\d\s.\-()]{7,}\d/g;
+/** ASCII and Arabic-Indic digits: a number typed on an Arabic keyboard must be hidden too. */
+const PHONE_LIKE = /(?:\+|00)?[\d٠-٩][\d٠-٩\s.\-()]{7,}[\d٠-٩]/g;
 const EMAIL_LIKE = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
 
 /** Hides phone numbers and e-mails in free text shown to carriers before a booking exists. */
 export function redactContacts(text: string): string {
-  return text.replace(EMAIL_LIKE, '•••').replace(PHONE_LIKE, (m) => (m.replace(/\D/g, '').length >= 8 ? '•••' : m));
+  return text.replace(EMAIL_LIKE, '•••').replace(PHONE_LIKE, (m) => (m.replace(/[^\d٠-٩]/g, '').length >= 8 ? '•••' : m));
 }
 
 // ---------------------------------------------------------------------------

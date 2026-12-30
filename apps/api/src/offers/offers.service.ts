@@ -317,12 +317,26 @@ export class OffersService {
     return this.customerView((await this.load(this.prisma, offerId))!);
   }
 
+  /** The offer may be days old: the vehicle, and the carrier or company behind it, must still be verified and active. */
+  private async assertCarrierStillEligible(tx: Tx, offer: Offer, vehicle: Vehicle): Promise<void> {
+    const sameParty = offer.companyId ? vehicle.companyId === offer.companyId : !vehicle.companyId && vehicle.ownerUserId === offer.carrierUserId;
+    let ok = vehicle.status === 'VERIFIED' && sameParty;
+    if (ok && offer.companyId) {
+      const company = await tx.company.findUnique({ where: { id: offer.companyId }, select: { status: true } });
+      ok = company?.status === 'VERIFIED';
+    } else if (ok) {
+      const carrier = await tx.user.findUnique({ where: { id: offer.carrierUserId! }, select: { status: true, carrierProfile: { select: { status: true } } } });
+      ok = carrier?.status === 'ACTIVE' && carrier.carrierProfile?.status === 'VERIFIED';
+    }
+    if (!ok) throw new ConflictException('carrier_not_eligible');
+  }
+
   /**
    * Accepts exactly one offer for a request (spec §6.3). Under the request row lock it re-checks everything, reserves
    * trip capacity with a conditional update, closes the other offers, creates the booking (unique per request and per
    * offer) and moves the request to BOOKED. Concurrent accepts serialise on the lock; the loser gets 409.
    */
-  async accept(user: AuthUser, ip: string | null, offerId: string) {
+  async accept(user: AuthUser, ip: string | null, offerId: string, seenUpdatedAt: Date) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const { offer, request } = await this.lockOffer(tx, offerId);
@@ -330,9 +344,11 @@ export class OffersService {
         if (!OPEN.includes(request.status)) throw new ConflictException('request_already_booked');
         if (offer.status !== 'PENDING') throw new ConflictException('offer_not_pending');
         if (offer.validUntil <= new Date()) throw new ConflictException('offer_expired');
+        // The carrier may have revised the price or terms while the customer had an older page open.
+        if (offer.updatedAt.getTime() !== seenUpdatedAt.getTime()) throw new ConflictException('offer_changed');
 
         const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: offer.vehicleId } });
-        if (vehicle.status !== 'VERIFIED') throw new ConflictException('vehicle_not_eligible');
+        await this.assertCarrierStillEligible(tx, offer, vehicle);
         this.assertFits(vehicle, request);
 
         let reservedKg = 0;

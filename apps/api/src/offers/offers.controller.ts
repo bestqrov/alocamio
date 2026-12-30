@@ -111,8 +111,8 @@ export class OffersController {
 
   @Post('offers/:id/accept')
   @HttpCode(200)
-  accept(@Param('id', uuid) id: string, @Body(pipe(acceptOfferSchema)) _b: z.output<typeof acceptOfferSchema>, @CurrentUser() me: AuthUser, @Req() req: Request) {
-    return this.offers.accept(me, ip(req), id);
+  accept(@Param('id', uuid) id: string, @Body(pipe(acceptOfferSchema)) body: z.output<typeof acceptOfferSchema>, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.offers.accept(me, ip(req), id, new Date(body.seenUpdatedAt));
   }
 
   @Get('bookings/mine')

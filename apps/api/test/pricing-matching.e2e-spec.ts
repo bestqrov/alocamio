@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { moroccoToday } from '@alocamio/shared';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { buildApp, nextId, signInAdmin, signUp } from './helpers';
+import { buildApp, nextId, signInAdmin, signUp, acceptance } from './helpers';
 
 const inDays = (n: number) => new Date(Date.parse(`${moroccoToday()}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const plate = () => `${nextId().slice(0, 5)}-هـ-${Math.floor(Math.random() * 80) + 1}`;
@@ -152,7 +152,7 @@ describe('Phase 5 — pricing & matching (integration)', () => {
 
       // The match leads to an offer on the trip, which reserves its capacity; capacity left shrinks for later matches.
       const offer = await carrier.c.post(`/api/v1/requests/${onRoute.requestId}/offers`, { vehicleId: carrier.vehicleId, tripId: trip.body.id, priceCentimes: 90000 }).expect(201);
-      await onRoute.c.post(`/api/v1/offers/${offer.body.id}/accept`, { confirmed: true }).expect(200);
+      await onRoute.c.post(`/api/v1/offers/${offer.body.id}/accept`, await acceptance(app, offer.body.id)).expect(200);
       const after = await carrier.c.get(`/api/v1/trips/${trip.body.id}/matches`).expect(200);
       const ids2 = after.body.items.map((x: { request: { id: string } }) => x.request.id);
       expect(ids2).not.toContain(onRoute.requestId); // booked

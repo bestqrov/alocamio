@@ -99,5 +99,8 @@ export const reviseOfferSchema = z
 /** The customer proposes another price. */
 export const counterOfferSchema = z.object({ priceCentimes: price, message: text(500) }).strict();
 export const rejectOfferSchema = z.object({ reason: text(500) }).strict();
-/** Acceptance is always an explicit human action. */
-export const acceptOfferSchema = z.object({ confirmed: z.literal(true) }).strict();
+/**
+ * Acceptance is always an explicit human action, on the exact offer the customer was looking at: `seenUpdatedAt` is the
+ * offer's `updatedAt` as shown. If the carrier changed the price or the terms since, the API refuses with `offer_changed`.
+ */
+export const acceptOfferSchema = z.object({ confirmed: z.literal(true), seenUpdatedAt: z.iso.datetime() }).strict();

@@ -70,6 +70,12 @@ export async function signUp(app: NestExpressApplication, extra: object = {}) {
   return { c, res, phone, id: res.body.user?.id as string };
 }
 
+/** Body of an acceptance by a customer who has the offer's current version on screen. */
+export async function acceptance(app: NestExpressApplication, offerId: string) {
+  const { updatedAt } = await app.get(PrismaService).offer.findUniqueOrThrow({ where: { id: offerId } });
+  return { confirmed: true, seenUpdatedAt: updatedAt.toISOString() };
+}
+
 export async function signInAdmin(app: NestExpressApplication) {
   const email = `admin${nextId()}@alocamio.test`;
   await createAdmin(

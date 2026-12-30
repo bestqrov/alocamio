@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { moroccoToday } from '@alocamio/shared';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { buildApp, nextId, signInAdmin, signUp, type Client } from './helpers';
+import { buildApp, nextId, signInAdmin, signUp, type Client, acceptance } from './helpers';
 
 const inDays = (n: number) => new Date(Date.parse(`${moroccoToday()}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const plate = () => `${nextId().slice(0, 5)}-د-${Math.floor(Math.random() * 80) + 1}`;
@@ -104,7 +104,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
       expect(seenByB.body.items.map((o: { id: string }) => o.id)).toEqual([ob.body.id]);
 
       await customer.c.post(`/api/v1/offers/${ob.body.id}/accept`, {}).expect(400); // explicit confirmation
-      const acc = await customer.c.post(`/api/v1/offers/${ob.body.id}/accept`, { confirmed: true }).expect(200);
+      const acc = await customer.c.post(`/api/v1/offers/${ob.body.id}/accept`, await acceptance(app, ob.body.id)).expect(200);
       expect(acc.body.bookingId).toBeDefined();
 
       const after = await customer.c.get(`/api/v1/requests/${customer.requestId}/offers`).expect(200);
@@ -112,7 +112,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
       expect(status).toEqual({ [oa.body.id]: 'CLOSED', [ob.body.id]: 'ACCEPTED', [oc.body.id]: 'CLOSED' });
       expect((await customer.c.get(`/api/v1/requests/${customer.requestId}`).expect(200)).body.status).toBe('BOOKED');
 
-      await customer.c.post(`/api/v1/offers/${oa.body.id}/accept`, { confirmed: true }).expect(409);
+      await customer.c.post(`/api/v1/offers/${oa.body.id}/accept`, await acceptance(app, oa.body.id)).expect(409);
       await offer(c.c, customer.requestId, c.vehicleId, 1000).expect(409); // request no longer open
       expect(await prisma.booking.count({ where: { requestId: customer.requestId } })).toBe(1);
       const events = await prisma.requestStatusEvent.findMany({ where: { requestId: customer.requestId }, orderBy: { createdAt: 'asc' } });
@@ -125,7 +125,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
       const offers = [];
       for (const [k, x] of carriers.entries()) offers.push((await offer(x.c, customer.requestId, x.vehicleId, 1000 + k * 100).expect(201)).body.id as string);
 
-      const results = await Promise.all([...offers, offers[0]!].map((id) => customer.c.post(`/api/v1/offers/${id}/accept`, { confirmed: true })));
+      const results = await Promise.all([...offers, offers[0]!].map(async (id) => customer.c.post(`/api/v1/offers/${id}/accept`, await acceptance(app, id))));
       expect(results.filter((r) => r.status === 200)).toHaveLength(1);
       expect(results.filter((r) => r.status === 409)).toHaveLength(3);
       expect(await prisma.booking.count({ where: { requestId: customer.requestId } })).toBe(1);
@@ -173,7 +173,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
 
       await customer.c.post(`/api/v1/offers/${o.body.id}/reject`, { reason: 'Trop cher' }).expect(200);
       await carrier.c.patch(`/api/v1/offers/${o.body.id}`, { priceCentimes: 160000 }).expect(409);
-      await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, { confirmed: true }).expect(409);
+      await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, await acceptance(app, o.body.id)).expect(409);
       expect(await prisma.offerEvent.count({ where: { offerId: o.body.id } })).toBe(4);
 
       // After a rejection the carrier may try again with a new offer, then withdraw it.
@@ -184,6 +184,66 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
       expect(mine.body.items.map((x: { status: string }) => x.status).sort()).toEqual(['REJECTED', 'WITHDRAWN']);
     });
 
+    it('refuses an acceptance based on an older version of the offer, whatever changed', async () => {
+      const customer = await publishedRequest();
+      const carrier = await verifiedCarrier();
+      const o = await offer(carrier.c, customer.requestId, carrier.vehicleId, 1200, { includesLoading: true }).expect(201);
+      const url = `/api/v1/offers/${o.body.id}/accept`;
+      const shown = async () => (await customer.c.get(`/api/v1/requests/${customer.requestId}/offers`).expect(200)).body.items[0].updatedAt as string;
+
+      const first = await shown();
+      await customer.c.post(url, { confirmed: true }).expect(400); // the version seen is mandatory
+      await carrier.c.patch(`/api/v1/offers/${o.body.id}`, { priceCentimes: 190000 }).expect(200);
+      expect((await customer.c.post(url, { confirmed: true, seenUpdatedAt: first }).expect(409)).body.message).toBe('offer_changed');
+
+      // Same price, but the loading is no longer included.
+      const second = await shown();
+      await carrier.c.patch(`/api/v1/offers/${o.body.id}`, { includesLoading: false }).expect(200);
+      await customer.c.post(url, { confirmed: true, seenUpdatedAt: second }).expect(409);
+      expect(await prisma.booking.count({ where: { requestId: customer.requestId } })).toBe(0);
+
+      const { body } = await customer.c.post(url, { confirmed: true, seenUpdatedAt: await shown() }).expect(200);
+      expect((await prisma.booking.findUniqueOrThrow({ where: { id: body.bookingId } })).agreedPriceCentimes).toBe(190000);
+    });
+
+    it('refuses the offer of a carrier who is no longer verified or active', async () => {
+      const customer = await publishedRequest();
+      const carrier = await verifiedCarrier();
+      const o = await offer(carrier.c, customer.requestId, carrier.vehicleId, 1200).expect(201);
+      const accept = async () => customer.c.post(`/api/v1/offers/${o.body.id}/accept`, await acceptance(app, o.body.id));
+      const refused = async () => {
+        const r = await accept();
+        expect([r.status, r.body.message]).toEqual([409, 'carrier_not_eligible']);
+      };
+
+      await prisma.carrierProfile.update({ where: { userId: carrier.id }, data: { status: 'REJECTED' } });
+      await refused();
+      await prisma.carrierProfile.update({ where: { userId: carrier.id }, data: { status: 'VERIFIED' } });
+      await prisma.user.update({ where: { id: carrier.id }, data: { status: 'SUSPENDED' } });
+      await refused();
+      await prisma.user.update({ where: { id: carrier.id }, data: { status: 'ACTIVE' } });
+      await prisma.vehicle.update({ where: { id: carrier.vehicleId }, data: { status: 'REJECTED' } });
+      await refused();
+      await prisma.vehicle.update({ where: { id: carrier.vehicleId }, data: { status: 'VERIFIED' } });
+      expect((await accept()).status).toBe(200);
+    });
+
+    it('refuses the offer of a company that lost its verification', async () => {
+      const customer = await publishedRequest();
+      const carrier = await verifiedCarrier();
+      const company = await prisma.company.create({ data: { legalName: 'Trans Souss SARL', city: 'Agadir', phone: '+212528000000', status: 'VERIFIED', createdById: carrier.id } });
+      const o = await offer(carrier.c, customer.requestId, carrier.vehicleId, 1200).expect(201);
+      await prisma.vehicle.update({ where: { id: carrier.vehicleId }, data: { ownerUserId: null, companyId: company.id } });
+      const accept = async () => customer.c.post(`/api/v1/offers/${o.body.id}/accept`, await acceptance(app, o.body.id));
+      expect((await accept()).status).toBe(409); // the vehicle now belongs to someone else
+
+      await prisma.offer.update({ where: { id: o.body.id }, data: { carrierUserId: null, companyId: company.id } });
+      await prisma.company.update({ where: { id: company.id }, data: { status: 'REJECTED' } });
+      expect((await accept()).body.message).toBe('carrier_not_eligible');
+      await prisma.company.update({ where: { id: company.id }, data: { status: 'VERIFIED' } });
+      expect((await accept()).status).toBe(200);
+    });
+
     it('expired offers cannot be accepted until the carrier renews them', async () => {
       const customer = await publishedRequest();
       const carrier = await verifiedCarrier();
@@ -191,9 +251,9 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
       await prisma.offer.update({ where: { id: o.body.id }, data: { validUntil: new Date(Date.now() - 1000) } });
       const list = await customer.c.get(`/api/v1/requests/${customer.requestId}/offers`).expect(200);
       expect(list.body.items[0].status).toBe('EXPIRED');
-      await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, { confirmed: true }).expect(409);
+      await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, await acceptance(app, o.body.id)).expect(409);
       await carrier.c.patch(`/api/v1/offers/${o.body.id}`, { validHours: 24 }).expect(200);
-      await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, { confirmed: true }).expect(200);
+      await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, await acceptance(app, o.body.id)).expect(200);
     });
 
     it('cancelling a request closes its pending offers', async () => {
@@ -224,8 +284,8 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
 
       // Both customers accept at the same time: 300 + 300 > 500, so only one booking may reserve the trip.
       const [r1, r2] = await Promise.all([
-        one.c.post(`/api/v1/offers/${o1.body.id}/accept`, { confirmed: true }),
-        two.c.post(`/api/v1/offers/${o2.body.id}/accept`, { confirmed: true }),
+        one.c.post(`/api/v1/offers/${o1.body.id}/accept`, await acceptance(app, o1.body.id)),
+        two.c.post(`/api/v1/offers/${o2.body.id}/accept`, await acceptance(app, o2.body.id)),
       ]);
       expect([r1.status, r2.status].sort()).toEqual([200, 409]);
       const t = await carrier.c.get(`/api/v1/trips/${trip.body.id}`).expect(200);
@@ -243,7 +303,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
       const customer = await publishedRequest();
       const carrier = await verifiedCarrier();
       const o = await offer(carrier.c, customer.requestId, carrier.vehicleId, 1500).expect(201);
-      const { body } = await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, { confirmed: true }).expect(200);
+      const { body } = await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, await acceptance(app, o.body.id)).expect(200);
 
       const asCustomer = await customer.c.get(`/api/v1/bookings/${body.bookingId}`).expect(200);
       expect(asCustomer.body).toMatchObject({ as: 'customer', agreedPriceCentimes: 150000, paymentStatus: 'PENDING', carrier: { phone: '+212661112233', verified: true } });

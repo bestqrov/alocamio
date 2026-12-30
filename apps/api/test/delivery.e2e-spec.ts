@@ -2,7 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import sharp from 'sharp';
 import { moroccoToday } from '@alocamio/shared';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { buildApp, client, nextId, signInAdmin, signUp, type Client } from './helpers';
+import { buildApp, client, nextId, signInAdmin, signUp, type Client, acceptance } from './helpers';
 
 const inDays = (n: number) => new Date(Date.parse(`${moroccoToday()}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const plate = () => `${nextId().slice(0, 5)}-و-${Math.floor(Math.random() * 80) + 1}`;
@@ -56,7 +56,7 @@ describe('Phase 7 — delivery, disputes, ratings, admin (integration)', () => {
       tripId = t.body.id;
     }
     const o = await carrier.c.post(`/api/v1/requests/${customer.requestId}/offers`, { vehicleId: carrier.vehicleId, priceCentimes: 90_000, ...(tripId ? { tripId } : {}) }).expect(201);
-    const a = await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, { confirmed: true }).expect(200);
+    const a = await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, await acceptance(app, o.body.id)).expect(200);
     return { customer, carrier, bookingId: a.body.bookingId as string, tripId, offerId: o.body.id as string };
   }
 
@@ -222,7 +222,7 @@ describe('Phase 7 — delivery, disputes, ratings, admin (integration)', () => {
     const customer = await publishedRequest();
     // Before assignment, the driver has no access to the company's bookings.
     const o = await owner.c.post(`/api/v1/requests/${customer.requestId}/offers`, { vehicleId: v.id, priceCentimes: 70_000 }).expect(201);
-    const { bookingId } = (await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, { confirmed: true }).expect(200)).body;
+    const { bookingId } = (await customer.c.post(`/api/v1/offers/${o.body.id}/accept`, await acceptance(app, o.body.id)).expect(200)).body;
     await driver.c.get(`/api/v1/bookings/${bookingId}`).expect(404);
 
     await owner.c.put(`/api/v1/vehicles/${v.id}/driver`, { driverUserId: driver.id }).expect(200);
