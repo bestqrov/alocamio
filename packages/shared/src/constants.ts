@@ -149,8 +149,23 @@ export const MOROCCO_BOUNDS = { minLat: 20.7, maxLat: 36.0, minLng: -17.2, maxLn
 /** Cities a trip can pass through between its origin and its destination. */
 export const MAX_TRIP_STOPS = 12;
 
-export const TRIP_STATUSES = ['OPEN', 'CANCELLED', 'COMPLETED'] as const;
+/** How far (km) from the route or from the vehicle a pickup or drop-off may be. */
+export const DEFAULT_DETOUR_KM = 30;
+export const MAX_DETOUR_KM = 100;
+export const DETOUR_CHOICES_KM = [10, 20, 30, 50, 100] as const;
+
+/** DEPARTED = on the road, no longer offered to customers. */
+export const TRIP_STATUSES = ['OPEN', 'DEPARTED', 'CANCELLED', 'COMPLETED'] as const;
 export type TripStatus = (typeof TRIP_STATUSES)[number];
+
+/** "Available now": how long the vehicle stays visible unless the carrier extends or ends it. */
+export const DEFAULT_AVAILABILITY_HOURS = 24;
+export const MAX_AVAILABILITY_HOURS = 168;
+export const AVAILABILITY_HOURS = [6, 12, 24, 48, 72] as const;
+/** How many days ahead a vehicle can be announced as free. Beyond that it is a planned trip. */
+export const MAX_AVAILABILITY_LEAD_DAYS = 7;
+/** The position given by the phone must be near the chosen city. */
+export const MAX_CITY_POSITION_KM = 100;
 
 export const OFFER_STATUSES = ['PENDING', 'ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED', 'CLOSED'] as const;
 export type OfferStatus = (typeof OFFER_STATUSES)[number];
@@ -217,5 +232,6 @@ export const NOTIFICATION_TYPES = [
   'dispute.opened',
   'dispute.resolved',
   'review.received',
+  'cargo.match',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

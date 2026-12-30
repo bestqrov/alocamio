@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser } from '../common/decorators';
 import { RequestsModule } from '../requests/requests.module';
 import { OffersModule } from '../offers/offers.module';
 import { MatchingService } from './matching.service';
+import { MatchNotifier } from './match-notifier.service';
 
 const uuid = new ZodValidationPipe(z.uuid());
 
@@ -19,6 +20,11 @@ export class MatchingController {
     return this.matching.forTrip(me, id);
   }
 
+  @Get('availabilities/:id/matches')
+  forAvailability(@Param('id', uuid) id: string, @CurrentUser() me: AuthUser) {
+    return this.matching.forAvailability(me, id);
+  }
+
   @Get('requests/:id/matches')
   forRequest(@Param('id', uuid) id: string, @CurrentUser() me: AuthUser) {
     return this.matching.forRequest(me, id);
@@ -28,6 +34,6 @@ export class MatchingController {
 @Module({
   imports: [RequestsModule, OffersModule],
   controllers: [MatchingController],
-  providers: [MatchingService],
+  providers: [MatchingService, MatchNotifier],
 })
 export class MatchingModule {}

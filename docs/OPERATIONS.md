@@ -54,6 +54,7 @@ Set these as Coolify secrets, or in `infra/.env.production` on the host. That fi
 | `PUBLIC_ORIGIN` | `https://<your domain>`: the CORS allow-list |
 | `STORAGE_DRIVER` | `local` (volume) or `s3` (+ `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`) |
 | `STT_PROVIDER` | `none` by default; `openai_compatible` needs `STT_URL`, `STT_API_KEY`, `STT_MODEL` |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | optional, for phone notifications: `npx web-push generate-vapid-keys`. Keep the same pair: new keys disconnect every phone already registered. The API must be able to reach the browsers' push services over HTTPS |
 
 The API refuses to start when a secret is missing, too short or reused, when MFA has no key in production, or when the S3 settings are incomplete.
 

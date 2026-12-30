@@ -24,6 +24,10 @@
     "./rules": {
       "types": "./dist/rules.d.ts",
       "default": "./dist/rules.js"
+    },
+    "./notification-texts": {
+      "types": "./dist/notification-texts.d.ts",
+      "default": "./dist/notification-texts.js"
     }
   },
   "files": [
@@ -32,7 +36,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/phone.test.js dist/auth.test.js dist/fleet.test.js dist/requests.test.js dist/rules.test.js dist/offers.test.js dist/pricing.test.js dist/voice.test.js"
+    "test": "npm run build && node --test dist/phone.test.js dist/auth.test.js dist/fleet.test.js dist/requests.test.js dist/rules.test.js dist/offers.test.js dist/pricing.test.js dist/voice.test.js dist/availability.test.js"
   },
   "dependencies": {
     "zod": "4.6.7"

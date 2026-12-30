@@ -1,27 +1,34 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
-import { moroccoToday, redactContacts, routeOptions, type Pagination, type createTripSchema, type updateTripSchema } from '@alocamio/shared';
+import { ACTIVE_BOOKING_STATUSES, moroccoToday, redactContacts, routeOptions, tripExpired, type Pagination, type createTripSchema, type updateTripSchema } from '@alocamio/shared';
 import type { City, Prisma, Trip, TripStatus, TripStop, Vehicle } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RequestsService } from '../requests/requests.service';
 import { PartiesService, partyOf } from './parties.service';
+import { closeLinkedOffers, lockLinkedOffers } from './capacity';
 
 type CreateTrip = z.output<typeof createTripSchema>;
 type UpdateTrip = z.output<typeof updateTripSchema>;
-type FullTrip = Trip & { origin: City; destination: City; vehicle: Vehicle; stops: (TripStop & { city: City })[] };
+type FullTrip = Trip & { origin: City; destination: City; vehicle: Vehicle; stops: (TripStop & { city: City })[]; returnTrip: { id: string } | null };
 
-export const TRIP_INCLUDE = { origin: true, destination: true, vehicle: true, stops: { include: { city: true }, orderBy: { position: 'asc' } } } as const satisfies Prisma.TripInclude;
+export const TRIP_INCLUDE = { origin: true, destination: true, vehicle: true, stops: { include: { city: true }, orderBy: { position: 'asc' } }, returnTrip: { select: { id: true } } } as const satisfies Prisma.TripInclude;
 const INCLUDE = TRIP_INCLUDE;
 const toDate = (s: string) => new Date(`${s}T00:00:00.000Z`);
 export const isoDate = (d: Date) => d.toISOString().slice(0, 10);
-const city = (c: City) => ({ id: c.id, slug: c.slug, nameAr: c.nameAr, nameFr: c.nameFr });
+export const cityView = (c: City) => ({ id: c.id, slug: c.slug, nameAr: c.nameAr, nameFr: c.nameFr });
+
+const city = cityView;
+
+export const isExpired = (t: Pick<Trip, 'departureDate' | 'flexibleDays' | 'departureTimeTo'>) => tripExpired({ ...t, departureDate: isoDate(t.departureDate) });
 
 export function tripView(t: FullTrip) {
   return {
     id: t.id,
     status: t.status,
+    /** Still open, but its departure has passed: no longer shown to customers. */
+    expired: t.status === 'OPEN' && isExpired(t),
     origin: city(t.origin),
     destination: city(t.destination),
     via: t.stops.map((s) => city(s.city)),
@@ -34,6 +41,11 @@ export function tripView(t: FullTrip) {
     availableKg: t.capacityKg - t.reservedKg,
     acceptedCategories: t.acceptedCategories,
     isReturn: t.isReturn,
+    /** Null = the platform's default. */
+    maxDetourKm: t.maxDetourKm,
+    acceptsAlongRoute: t.acceptsAlongRoute,
+    returnOfId: t.returnOfId,
+    returnTripId: t.returnTrip?.id ?? null,
     notes: t.notes,
     cancelReason: t.cancelReason,
     companyId: t.companyId,
@@ -52,7 +64,7 @@ export class TripsService {
   ) {}
 
   /** The trip's cities in order. Without an explicit list, the usual road between the two cities is used when known. */
-  private async route(originId: number, destinationId: number, via: number[] | undefined): Promise<number[]> {
+  async route(originId: number, destinationId: number, via: number[] | undefined): Promise<number[]> {
     const cities = await this.requests.cities();
     const byId = new Map(cities.map((c) => [c.id, c]));
     const ids = [originId, ...(via ?? []), destinationId];
@@ -69,25 +81,45 @@ export class TripsService {
     if (d.departureDate < moroccoToday()) throw new BadRequestException('departure_in_past');
     const via = await this.route(d.originCityId, d.destinationCityId, d.viaCityIds);
     const trip = await this.prisma.$transaction(async (tx) => {
+      const common = {
+        ...partyOf(vehicle),
+        vehicleId: vehicle.id,
+        createdById: user.id,
+        flexibleDays: d.flexibleDays,
+        capacityKg: d.capacityKg,
+        acceptedCategories: [...new Set(d.acceptedCategories)],
+        maxDetourKm: d.maxDetourKm ?? null,
+        acceptsAlongRoute: d.acceptsAlongRoute,
+      };
       const t = await tx.trip.create({
         data: {
-          ...partyOf(vehicle),
-          vehicleId: vehicle.id,
-          createdById: user.id,
+          ...common,
           originCityId: d.originCityId,
           destinationCityId: d.destinationCityId,
           stops: { createMany: { data: via.map((cityId, position) => ({ cityId, position })) } },
           departureDate: toDate(d.departureDate),
-          flexibleDays: d.flexibleDays,
           departureTimeFrom: d.departureTimeFrom ?? null,
           departureTimeTo: d.departureTimeTo ?? null,
-          capacityKg: d.capacityKg,
-          acceptedCategories: [...new Set(d.acceptedCategories)],
           isReturn: d.isReturn,
           notes: d.notes ? redactContacts(d.notes) : null,
         },
         include: INCLUDE,
       });
+      if (d.returnDate) {
+        t.returnTrip = await tx.trip.create({
+          data: {
+            ...common,
+            originCityId: d.destinationCityId,
+            destinationCityId: d.originCityId,
+            stops: { createMany: { data: [...via].reverse().map((cityId, position) => ({ cityId, position })) } },
+            departureDate: toDate(d.returnDate),
+            isReturn: true,
+            returnOfId: t.id,
+          },
+          select: { id: true },
+        });
+        await this.audit.log({ action: 'trip.created', actorId: user.id, entityType: 'trip', entityId: t.returnTrip.id, metadata: { isReturn: true, returnOfId: t.id }, ip }, tx);
+      }
       await this.audit.log({ action: 'trip.created', actorId: user.id, entityType: 'trip', entityId: t.id, metadata: { isReturn: t.isReturn }, ip }, tx);
       if (within) await within(tx, t.id);
       return t;
@@ -166,6 +198,8 @@ export class TripsService {
       const to = d.departureTimeTo !== undefined ? d.departureTimeTo : cur.departureTimeTo;
       if (from && to && from > to) throw new BadRequestException('time_range_invalid');
       if (d.viaCityIds) {
+        // Accepted loads hold their stretch of the current road.
+        if (cur.reservedKg > 0) throw new ConflictException('trip_has_bookings');
         const all = [cur.originCityId, ...d.viaCityIds, cur.destinationCityId];
         if (new Set(all).size !== all.length) throw new BadRequestException('route_city_repeated');
         await this.route(cur.originCityId, cur.destinationCityId, d.viaCityIds);
@@ -179,6 +213,8 @@ export class TripsService {
           ...(d.flexibleDays !== undefined ? { flexibleDays: d.flexibleDays } : {}),
           ...(d.departureTimeFrom !== undefined ? { departureTimeFrom: d.departureTimeFrom } : {}),
           ...(d.departureTimeTo !== undefined ? { departureTimeTo: d.departureTimeTo } : {}),
+          ...(d.maxDetourKm !== undefined ? { maxDetourKm: d.maxDetourKm } : {}),
+          ...(d.acceptsAlongRoute !== undefined ? { acceptsAlongRoute: d.acceptsAlongRoute } : {}),
           ...(d.capacityKg !== undefined ? { capacityKg: d.capacityKg } : {}),
           ...(d.acceptedCategories ? { acceptedCategories: [...new Set(d.acceptedCategories)] } : {}),
           ...(d.notes !== undefined ? { notes: d.notes ? redactContacts(d.notes) : null } : {}),
@@ -191,23 +227,64 @@ export class TripsService {
     return tripView(trip);
   }
 
-  /** Cancelling closes the trip's pending offers. A trip with bookings cannot be cancelled here (booking rules: Phase 7). */
+  /** Locks the trip (after its offers) for the rest of the transaction; 404 if the user does not manage it. */
+  private async lockOwn(tx: Prisma.TransactionClient, scope: Prisma.TripWhereInput, id: string): Promise<Trip> {
+    await lockLinkedOffers(tx, { tripId: id });
+    await tx.$queryRaw`SELECT id FROM trips WHERE id = ${id}::uuid FOR UPDATE`;
+    const cur = await tx.trip.findFirst({ where: { id, ...scope } });
+    if (!cur) throw new NotFoundException('trip_not_found');
+    return cur;
+  }
+
+  /**
+   * Cancelling closes the trip's pending offers. A trip with bookings cannot be cancelled here (booking rules: Phase 7).
+   * The way back announced with it goes too, unless it already has a booking: without the way out there is no way back.
+   */
   async cancel(user: AuthUser, ip: string | null, id: string, reason: string) {
     const scope = await this.parties.scope(user);
     const trip = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM trips WHERE id = ${id}::uuid FOR UPDATE`;
-      const cur = await tx.trip.findFirst({ where: { id, ...scope } });
-      if (!cur) throw new NotFoundException('trip_not_found');
+      const cur = await this.lockOwn(tx, scope, id);
       if (cur.status !== 'OPEN') throw new ConflictException('trip_not_open');
       if (cur.reservedKg > 0) throw new ConflictException('trip_has_bookings');
-      const pending = await tx.offer.findMany({ where: { tripId: id, status: 'PENDING' }, select: { id: true } });
-      if (pending.length) {
-        await tx.offer.updateMany({ where: { id: { in: pending.map((o) => o.id) } }, data: { status: 'CLOSED' } });
-        await tx.offerEvent.createMany({ data: pending.map((o) => ({ offerId: o.id, type: 'CLOSED' as const, actorId: user.id, data: { reason: 'trip_cancelled' } })) });
+      const linked = await tx.trip.findFirst({ where: { returnOfId: id, status: 'OPEN' }, select: { id: true } });
+      const back = linked && (await this.lockOwn(tx, scope, linked.id));
+      const ids = [id, ...(back?.status === 'OPEN' && back.reservedKg === 0 ? [back.id] : [])];
+      for (const tripId of ids) {
+        const closedOffers = await closeLinkedOffers(tx, { tripId }, user.id, 'trip_cancelled');
+        await tx.trip.update({ where: { id: tripId }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } });
+        await this.audit.log({ action: 'trip.cancelled', actorId: user.id, entityType: 'trip', entityId: tripId, metadata: { closedOffers }, ip }, tx);
       }
-      const t = await tx.trip.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason }, include: INCLUDE });
-      await this.audit.log({ action: 'trip.cancelled', actorId: user.id, entityType: 'trip', entityId: id, metadata: { closedOffers: pending.length }, ip }, tx);
-      return t;
+      return this.own(user, id, tx);
+    });
+    return tripView(trip);
+  }
+
+  /** The carrier has left: customers no longer see the trip and its pending offers are closed. Bookings go on. */
+  async depart(user: AuthUser, ip: string | null, id: string) {
+    const scope = await this.parties.scope(user);
+    const trip = await this.prisma.$transaction(async (tx) => {
+      const cur = await this.lockOwn(tx, scope, id);
+      if (cur.status !== 'OPEN') throw new ConflictException('trip_not_open');
+      const closedOffers = await closeLinkedOffers(tx, { tripId: id }, user.id, 'trip_departed');
+      await tx.trip.update({ where: { id }, data: { status: 'DEPARTED' } });
+      await this.audit.log({ action: 'trip.departed', actorId: user.id, entityType: 'trip', entityId: id, metadata: { closedOffers }, ip }, tx);
+      return this.own(user, id, tx);
+    });
+    return tripView(trip);
+  }
+
+  /** The trip is over. Refused while one of its bookings is still under way. */
+  async complete(user: AuthUser, ip: string | null, id: string) {
+    const scope = await this.parties.scope(user);
+    const trip = await this.prisma.$transaction(async (tx) => {
+      const cur = await this.lockOwn(tx, scope, id);
+      if (cur.status !== 'OPEN' && cur.status !== 'DEPARTED') throw new ConflictException('trip_not_open');
+      const active = await tx.booking.count({ where: { tripId: id, cancelledAt: null, request: { status: { in: [...ACTIVE_BOOKING_STATUSES, 'DISPUTED'] } } } });
+      if (active > 0) throw new ConflictException('trip_has_active_bookings');
+      const closedOffers = await closeLinkedOffers(tx, { tripId: id }, user.id, 'trip_completed');
+      await tx.trip.update({ where: { id }, data: { status: 'COMPLETED' } });
+      await this.audit.log({ action: 'trip.completed', actorId: user.id, entityType: 'trip', entityId: id, metadata: { closedOffers }, ip }, tx);
+      return this.own(user, id, tx);
     });
     return tripView(trip);
   }

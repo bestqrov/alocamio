@@ -6,6 +6,7 @@ import {
   OFFER_STATUSES,
   acceptOfferSchema,
   counterOfferSchema,
+  createAvailabilitySchema,
   createOfferSchema,
   createTripSchema,
   myTripsQuerySchema,
@@ -13,11 +14,13 @@ import {
   reasonSchema,
   rejectOfferSchema,
   reviseOfferSchema,
+  updateAvailabilitySchema,
   updateTripSchema,
 } from '@alocamio/shared';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AuthUser, CurrentUser } from '../common/decorators';
 import { TripsService } from './trips.service';
+import { AvailabilitiesService } from './availabilities.service';
 import { OffersService } from './offers.service';
 import { BookingsService } from './bookings.service';
 
@@ -57,10 +60,49 @@ export class TripsController {
     return this.trips.cancel(me, ip(req), id, body.reason);
   }
 
+  @Post(':id/depart')
+  @HttpCode(200)
+  depart(@Param('id', uuid) id: string, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.trips.depart(me, ip(req), id);
+  }
+
+  @Post(':id/complete')
+  @HttpCode(200)
+  complete(@Param('id', uuid) id: string, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.trips.complete(me, ip(req), id);
+  }
+
   /** The way back after an intercity booking, for the carrier to announce or ignore. */
   @Get('return-suggestion/:bookingId')
   returnSuggestion(@Param('bookingId', uuid) bookingId: string, @CurrentUser() me: AuthUser) {
     return this.trips.returnSuggestion(me, bookingId);
+  }
+}
+
+@ApiTags('availabilities')
+@Controller('availabilities')
+export class AvailabilitiesController {
+  constructor(private readonly availabilities: AvailabilitiesService) {}
+
+  @Post()
+  create(@Body(pipe(createAvailabilitySchema)) body: z.output<typeof createAvailabilitySchema>, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.availabilities.create(me, ip(req), body);
+  }
+
+  @Get('mine')
+  mine(@Query(pipe(paginationSchema)) q: z.output<typeof paginationSchema>, @CurrentUser() me: AuthUser) {
+    return this.availabilities.mine(me, q);
+  }
+
+  @Patch(':id')
+  update(@Param('id', uuid) id: string, @Body(pipe(updateAvailabilitySchema)) body: z.output<typeof updateAvailabilitySchema>, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.availabilities.update(me, ip(req), id, body);
+  }
+
+  @Post(':id/end')
+  @HttpCode(200)
+  end(@Param('id', uuid) id: string, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.availabilities.end(me, ip(req), id);
   }
 }
 

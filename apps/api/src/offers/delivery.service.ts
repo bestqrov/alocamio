@@ -15,6 +15,7 @@ import {
 } from '@alocamio/shared';
 import { Prisma, type Booking, type Dispute, type PaymentMethod, type RequestStatus, type TransportRequest } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
+import { releaseLoad } from './capacity';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService, type AuditAction } from '../audit/audit.service';
 import { StorageService } from '../storage/storage.service';
@@ -104,11 +105,6 @@ export class DeliveryService {
   }
 
   /** Gives the weight back to the trip once, when a booking ends without delivery. */
-  private async releaseTrip(tx: Tx, b: Booking): Promise<void> {
-    if (!b.tripId || b.reservedKg <= 0) return;
-    await tx.$executeRaw`UPDATE trips SET reserved_kg = reserved_kg - ${b.reservedKg}, updated_at = now() WHERE id = ${b.tripId}::uuid AND reserved_kg >= ${b.reservedKg}`;
-  }
-
   private payload(b: Locked, extra: Record<string, string | number | null> = {}) {
     return { bookingId: b.id, requestId: b.requestId, ...extra };
   }
@@ -181,7 +177,7 @@ export class DeliveryService {
         where: { id: b.id },
         data: { cancelledAt: now, cancelReason: text, cancelledById: user.id, ...(b.paymentStatus === 'PENDING' ? { paymentStatus: 'NOT_REQUIRED' } : {}) },
       });
-      await this.releaseTrip(tx, b);
+      await releaseLoad(tx, b);
       await this.audit.log({ action: 'booking.cancelled', actorId: user.id, entityType: 'booking', entityId: b.id, metadata: { as: role, from: b.request.status }, ip }, tx);
       await this.notifications.notify(tx, await this.otherSide(tx, b, role), 'booking.cancelled', this.payload(b), user.id);
     });
@@ -323,7 +319,7 @@ export class DeliveryService {
         await tx.booking.update({ where: { id: b.id }, data: { completedAt: now } });
       } else {
         await tx.booking.update({ where: { id: b.id }, data: { cancelledAt: now, cancelReason: note, cancelledById: admin.id } });
-        await this.releaseTrip(tx, b);
+        await releaseLoad(tx, b);
       }
       await this.audit.log({ action: 'dispute.resolved', actorId: admin.id, entityType: 'dispute', entityId: d.id, metadata: { outcome: r.outcome, bookingId: b.id }, ip }, tx);
       await this.notifications.notify(tx, await this.otherSide(tx, b, 'admin'), 'dispute.resolved', this.payload(b, { disputeId: d.id, outcome: r.outcome }), admin.id);

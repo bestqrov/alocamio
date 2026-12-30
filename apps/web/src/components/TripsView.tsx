@@ -6,31 +6,39 @@ import { moroccoToday } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
-import type { CityOption, Page, Trip, Vehicle } from '@/lib/types';
+import type { Availability, CityOption, Page, Trip, Vehicle } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { cityLabel } from './RequestsList';
-import { TripMatches } from './MatchesPanel';
+import { AvailabilityForm, AvailabilityList, DetourSelect } from './AvailabilityPanel';
+import { CarrierMatches } from './MatchesPanel';
 import { EmptyReturnForm } from './ReturnTrip';
 import { RoutePicker, knownRoutes } from './RoutePicker';
 import { VoiceCapture } from './VoiceCapture';
 
-/** Announce trips (including return trips) with spare capacity, and manage them. */
-export function TripsView({ locale, t, startReturn = false }: { locale: Locale; t: Dictionary; startReturn?: boolean }) {
+/** Announce a free vehicle or a trip (including return trips) with spare capacity, and manage them. */
+export function TripsView({ locale, t, startReturn = false, startFree = false }: { locale: Locale; t: Dictionary; startReturn?: boolean; startFree?: boolean }) {
   const tr = t.trips;
   const { data: trips, reload } = useLoad<Page<Trip>>('/trips/mine?pageSize=100', locale);
+  const { data: free, reload: reloadFree } = useLoad<Page<Availability>>('/availabilities/mine?pageSize=100', locale);
   const { data: vehicles } = useLoad<Page<Vehicle>>('/vehicles?pageSize=100', locale);
   const { data: cities } = useLoad<CityOption[]>('/cities', locale);
+  const [announcing, setAnnouncing] = useState(startFree);
+  const [newest, setNewest] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [returning, setReturning] = useState(startReturn);
   const [ends, setEnds] = useState({ originCityId: 0, destinationCityId: 0 });
   const [via, setVia] = useState<number[]>([]);
   const [byVoice, setByVoice] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
+  const [departing, setDeparting] = useState<string | null>(null);
   const [matchesFor, setMatchesFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const verified = (vehicles?.items ?? []).filter((v) => v.status === 'VERIFIED');
+  const active = (free?.items ?? []).filter((a) => a.status === 'ACTIVE');
+  // One announcement per vehicle.
+  const idle = verified.filter((v) => !active.some((a) => a.vehicle.id === v.id));
 
   /** A new pair of cities starts from its usual road. */
   function pickCity(name: 'originCityId' | 'destinationCityId', id: number) {
@@ -43,6 +51,28 @@ export function TripsView({ locale, t, startReturn = false }: { locale: Locale; 
     setCreating(false);
     setEnds({ originCityId: 0, destinationCityId: 0 });
     setVia([]);
+  }
+
+  async function onAnnounced(a: Availability) {
+    setAnnouncing(false);
+    setNewest(a.id);
+    await reloadFree();
+  }
+
+  /** depart: hidden from customers. complete: over. */
+  async function advance(id: string, step: 'depart' | 'complete') {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/trips/${id}/${step}`);
+      setDeparting(null);
+      setMatchesFor(null);
+      await reload();
+    } catch (err) {
+      setError(errorMessage(t, err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onReturnCreated(trip: Trip) {
@@ -64,6 +94,9 @@ export function TripsView({ locale, t, startReturn = false }: { locale: Locale; 
       departureTimeTo: String(f.get('departureTimeTo') || '') || null,
       capacityKg: Number(f.get('capacityKg')),
       isReturn: f.get('isReturn') === 'on',
+      maxDetourKm: Number(f.get('maxDetourKm')),
+      acceptsAlongRoute: f.get('acceptsAlongRoute') === 'on',
+      returnDate: String(f.get('returnDate') || '') || null,
       acceptedCategories: f.getAll('acceptedCategories').map(String),
       notes: String(f.get('notes') ?? ''),
     };
@@ -107,9 +140,12 @@ export function TripsView({ locale, t, startReturn = false }: { locale: Locale; 
 
   return (
     <div className="stack">
-      {!creating && !byVoice && !returning && (
+      {!creating && !byVoice && !returning && !announcing && (
         <div className="row-actions">
-          <button className="button primary" type="button" onClick={() => setReturning(true)} disabled={vehicles !== null && verified.length === 0}>
+          <button className="button primary" type="button" onClick={() => setAnnouncing(true)} disabled={vehicles !== null && free !== null && idle.length === 0}>
+            📍 {t.availability.button}
+          </button>
+          <button className="button" type="button" onClick={() => setReturning(true)} disabled={vehicles !== null && verified.length === 0}>
             ↩ {t.returns.button}
           </button>
           <button className="button" type="button" onClick={() => setCreating(true)} disabled={vehicles !== null && verified.length === 0}>
@@ -120,6 +156,8 @@ export function TripsView({ locale, t, startReturn = false }: { locale: Locale; 
           </button>
         </div>
       )}
+      {announcing && cities && free && idle.length > 0 && <AvailabilityForm locale={locale} t={t} vehicles={idle} cities={cities} onCreated={(a) => void onAnnounced(a)} onCancel={() => setAnnouncing(false)} />}
+      {active.length > 0 && <AvailabilityList locale={locale} t={t} items={active} open={newest} onChanged={reloadFree} />}
       {returning && cities && verified.length > 0 && <EmptyReturnForm locale={locale} t={t} vehicles={verified} cities={cities} onCreated={(trip) => void onReturnCreated(trip)} onCancel={() => setReturning(false)} />}
       {byVoice && (
         <>
@@ -148,6 +186,11 @@ export function TripsView({ locale, t, startReturn = false }: { locale: Locale; 
             <RoutePicker locale={locale} t={t} cities={cities} from={ends.originCityId} to={ends.destinationCityId} via={via} onChange={setVia} />
           )}
           <label className="choice">
+            <input type="checkbox" name="acceptsAlongRoute" defaultChecked />
+            {t.tripMore.along}
+          </label>
+          <DetourSelect t={t} />
+          <label className="choice">
             <input type="checkbox" name="isReturn" />
             {tr.isReturn}
           </label>
@@ -175,6 +218,11 @@ export function TripsView({ locale, t, startReturn = false }: { locale: Locale; 
               <input type="number" name="capacityKg" inputMode="numeric" min={1} required />
             </label>
           </div>
+          <label>
+            {t.tripMore.returnDate} <small>{t.common.optional}</small>
+            <input type="date" name="returnDate" min={moroccoToday()} />
+            <small className="muted">{t.tripMore.returnHint}</small>
+          </label>
           <fieldset className="choices">
             <legend>
               {tr.categories} <small className="muted">({tr.anyCategory})</small>
@@ -215,7 +263,7 @@ export function TripsView({ locale, t, startReturn = false }: { locale: Locale; 
                 {trip.isReturn && '↩ '}
                 {cityLabel(trip.origin, locale)} → {cityLabel(trip.destination, locale)}
               </strong>
-              <span className={`badge ${trip.status.toLowerCase()}`}>{tr.status[trip.status]}</span>
+              <span className={`badge ${trip.expired ? 'pending' : trip.status.toLowerCase()}`}>{trip.expired ? t.tripMore.expired : tr.status[trip.status]}</span>
             </div>
             <p className="muted">
               📅 {trip.departureDate}
@@ -229,18 +277,45 @@ export function TripsView({ locale, t, startReturn = false }: { locale: Locale; 
                 {t.routes.via}: {trip.via.map((c) => cityLabel(c, locale)).join(locale === 'ar' ? ' ← ' : ' → ')}
               </p>
             )}
+            {trip.expired && <p className="muted">{t.tripMore.expiredHint}</p>}
             {trip.acceptedCategories.length > 0 && <p className="muted">{trip.acceptedCategories.map((c) => t.cargoCategories[c]).join(', ')}</p>}
-            {trip.status === 'OPEN' && cancelling !== trip.id && (
+            {(trip.status === 'OPEN' || trip.status === 'DEPARTED') && cancelling !== trip.id && departing !== trip.id && (
               <div className="row-actions">
-                <button className="button small primary" type="button" onClick={() => setMatchesFor(matchesFor === trip.id ? null : trip.id)}>
-                  {matchesFor === trip.id ? t.matching.hideMatches : t.matching.showMatches}
-                </button>
-                <button className="button small danger" type="button" onClick={() => setCancelling(trip.id)}>
-                  {tr.cancel}
-                </button>
+                {trip.status === 'OPEN' && !trip.expired && (
+                  <button className="button small primary" type="button" onClick={() => setMatchesFor(matchesFor === trip.id ? null : trip.id)}>
+                    {matchesFor === trip.id ? t.matching.hideMatches : t.matching.showMatches}
+                  </button>
+                )}
+                {trip.status === 'OPEN' && !trip.expired ? (
+                  <button className="button small" type="button" onClick={() => setDeparting(trip.id)}>
+                    {t.tripMore.depart}
+                  </button>
+                ) : (
+                  <button className="button small" type="button" disabled={busy} onClick={() => void advance(trip.id, 'complete')}>
+                    {t.tripMore.complete}
+                  </button>
+                )}
+                {trip.status === 'OPEN' && (
+                  <button className="button small danger" type="button" onClick={() => setCancelling(trip.id)}>
+                    {tr.cancel}
+                  </button>
+                )}
               </div>
             )}
-            {matchesFor === trip.id && <TripMatches locale={locale} t={t} tripId={trip.id} />}
+            {departing === trip.id && (
+              <div className="form">
+                <p>{t.tripMore.departHint}</p>
+                <div className="row-actions">
+                  <button className="button primary" type="button" disabled={busy} onClick={() => void advance(trip.id, 'depart')}>
+                    {t.tripMore.depart}
+                  </button>
+                  <button className="button" type="button" onClick={() => setDeparting(null)}>
+                    {t.common.back}
+                  </button>
+                </div>
+              </div>
+            )}
+            {matchesFor === trip.id && <CarrierMatches locale={locale} t={t} source={`/trips/${trip.id}`} empty={t.matching.noneForTrip} />}
             {cancelling === trip.id && (
               <form className="form" onSubmit={(e) => cancel(e, trip.id)}>
                 <label>

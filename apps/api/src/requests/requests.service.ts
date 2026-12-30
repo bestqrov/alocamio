@@ -115,6 +115,9 @@ export class RequestsService {
     private readonly pricing: PricingService,
   ) {}
 
+  /** Set by the matching module, which depends on this one: tells carriers about a request once it is published. */
+  onPublished: ((requestId: string) => void) | null = null;
+
   private cityCache: City[] | null = null;
 
   async cities(): Promise<City[]> {
@@ -329,6 +332,7 @@ export class RequestsService {
       await this.audit.log({ action: 'request.published', actorId: user.id, entityType: 'request', entityId: id, metadata: { distanceKm }, ip }, tx);
       return this.loadFull(tx, id);
     });
+    this.onPublished?.(id);
     return this.ownerView(r);
   }
 

@@ -32,6 +32,11 @@ export function moroccoToday(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: now.getTime() >= MOROCCO_GMT_SINCE ? 'UTC' : 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
+/** The time in Morocco, as HH:MM. */
+export function moroccoTime(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: now.getTime() >= MOROCCO_GMT_SINCE ? 'UTC' : 'Africa/Casablanca', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+}
+
 // ---------------------------------------------------------------------------
 // Cargo fit — can this vehicle carry this load? Used by the carrier feed (Phase 3),
 // offer validation (Phase 4) and matching (Phase 5). Never relaxes declared values.
@@ -205,6 +210,71 @@ export function tripProblems(trip: TripLike, load: { pickupDate: string; flexibl
   if (trip.acceptedCategories.length && load.categories.some((c) => !trip.acceptedCategories.includes(c))) p.push('trip_category_not_accepted');
   if (!datesOverlap(trip.departureDate, trip.flexibleDays, load.pickupDate, load.flexibleDays)) p.push('trip_date_mismatch');
   return p;
+}
+
+/** The last day the trip can leave is over, or that day's latest departure time has passed (Morocco time). */
+export function tripExpired(trip: { departureDate: string; flexibleDays: number; departureTimeTo?: string | null }, now = new Date()): boolean {
+  const left = day(trip.departureDate) + trip.flexibleDays - day(moroccoToday(now));
+  return left < 0 || (left === 0 && !!trip.departureTimeTo && moroccoTime(now) > trip.departureTimeTo);
+}
+
+/** A load on board between two points of the route, as fractions of it (0 = origin, 1 = destination). */
+export interface RouteLoad {
+  from: number | null;
+  to: number | null;
+  kg: number;
+}
+
+/** Heaviest total on board at any point between `from` and `to`. A load without a usable segment counts for the whole route. */
+export function peakLoad(loads: readonly RouteLoad[], from = 0, to = 1): number {
+  const known = loads.map((l) => (l.from != null && l.to != null && l.from < l.to ? { from: l.from, to: l.to, kg: l.kg } : { from: 0, to: 1, kg: l.kg }));
+  // The total only grows where something is loaded, so those points are enough.
+  const points = [from, ...known.map((l) => l.from).filter((x) => x > from && x < to)];
+  return Math.max(...points.map((x) => known.reduce((sum, l) => sum + (l.from <= x && x < l.to ? l.kg : 0), 0)));
+}
+
+export type AvailabilityProblem = 'availability_not_active' | 'availability_capacity_exceeded' | 'availability_category_not_accepted' | 'availability_date_mismatch';
+
+export interface AvailabilityLike {
+  status: string;
+  availableFrom: Date;
+  availableUntil: Date;
+  capacityKg: number;
+  reservedKg: number;
+  acceptedCategories: readonly string[];
+}
+
+/** Can this load go on a vehicle announced as free? Distance and route are checked separately (matching). */
+export function availabilityProblems(a: AvailabilityLike, load: { pickupDate: string; flexibleDays: number; totalWeightKg: number; categories: readonly string[] }, now = new Date()): AvailabilityProblem[] {
+  const p: AvailabilityProblem[] = [];
+  if (a.status !== 'ACTIVE' || a.availableUntil <= now) p.push('availability_not_active');
+  if (a.reservedKg + load.totalWeightKg > a.capacityKg) p.push('availability_capacity_exceeded');
+  if (a.acceptedCategories.length && load.categories.some((c) => !a.acceptedCategories.includes(c))) p.push('availability_category_not_accepted');
+  const first = day(moroccoToday(a.availableFrom > now ? a.availableFrom : now));
+  const pickup = day(load.pickupDate);
+  if (pickup + load.flexibleDays < first || pickup - load.flexibleDays > day(moroccoToday(a.availableUntil))) p.push('availability_date_mismatch');
+  return p;
+}
+
+export interface GeoPoint {
+  lat: number;
+  lng: number;
+}
+
+/** Straight-line distance in km. */
+export function geoKm(a: GeoPoint, b: GeoPoint): number {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+
+export function nearestCity<C extends GeoPoint>(cities: readonly C[], at: GeoPoint): { city: C; km: number } | null {
+  let best: { city: C; km: number } | null = null;
+  for (const city of cities) {
+    const km = geoKm(city, at);
+    if (!best || km < best.km) best = { city, km };
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------

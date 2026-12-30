@@ -30,7 +30,10 @@ Where the project stands, production setup and next steps: [docs/PROJECT_STATUS.
   - The reference price comes from a rules engine set by an admin. Rules are versioned, append-only, and only one is active at a time. The estimate shows a range, a suggested price and every factor that went into it.
   - No market prices are invented. Without active rules, or when data is missing, the answer is "needs a carrier's offer", with the reason.
   - The estimate shown at publish time is stored with its rules version and inputs.
-  - Return and trip matching is deterministic and uses PostGIS. The pickup and drop-off must both be within `MATCH_CORRIDOR_KM` of the trip's route and in its direction of travel. The dates, the remaining capacity, the accepted cargo and the vehicle must also fit.
+  - Return and trip matching is deterministic and uses PostGIS. The pickup and drop-off must both be within the detour the carrier accepts (`MATCH_CORRIDOR_KM` by default) of the trip's route and in its direction of travel. The dates, the remaining capacity, the accepted cargo and the vehicle must also fit.
+  - A trip stops being offered once it has left, is over, is cancelled, or its last departure day has passed. Capacity is counted per stretch of road: a load dropped in Marrakech leaves room from Marrakech on.
+  - Carriers can also announce a vehicle as available now, with or without a destination (24 hours by default, one per vehicle). Its position is given once, rounded to about 1 km, never shown to customers, and erased when the announcement ends.
+  - When a request is published, carriers whose trip or free vehicle suits it are notified once: in the app, and on their phone if they turned that on (Web Push, needs `VAPID_*` keys).
   - Every match is shown with its reasons. Off-route distances are rounded to 5 km, so a match never pinpoints an address. Carriers see the matching requests per trip, and customers see the verified carriers passing by.
   - Phase 7 will add an admin screen for pricing rules. Until then, rules are managed through `/api/v1/admin/pricing-rules`.
 - **Phase 6 (Voice & WhatsApp)** is done:

@@ -70,6 +70,8 @@ export function MatchReasons({ t, reasons }: { t: Dictionary; reasons: MatchReas
           ✓{' '}
           {r.code === 'on_route'
             ? fill(R.on_route, { pickup: r.pickupOffKm, dropoff: r.dropoffOffKm })
+            : r.code === 'near_pickup'
+              ? fill(R.near_pickup, { pickup: r.pickupOffKm })
             : r.code === 'capacity_available'
               ? fill(R.capacity_available, { available: r.availableKg, load: r.loadKg })
               : R[r.code]}

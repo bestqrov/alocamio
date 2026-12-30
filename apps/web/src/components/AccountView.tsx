@@ -8,6 +8,7 @@ import { whatsappLink } from '@alocamio/shared/voice';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
+import { disablePush } from '@/lib/push';
 import { clearDraft } from '@/lib/request-draft';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
@@ -39,6 +40,8 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
   const other: Locale = locale === 'ar' ? 'fr' : 'ar';
 
   async function logout() {
+    // While still signed in, and never in the way of signing out.
+    await disablePush().catch(() => undefined);
     await api.post('/auth/logout').catch(() => undefined);
     clearDraft(window.localStorage);
     router.replace(`/${locale}/login`);
@@ -159,6 +162,12 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
                   <Link className={`l-btn ${isCustomer ? 'ghost' : 'primary'}`} href={`/${locale}/jobs`}>
                     <Icon name="search" size={18} />
                     {a.findJobs}
+                  </Link>
+                )}
+                {seesJobs && (
+                  <Link className="l-btn ghost" href={`/${locale}/trips?free=1`}>
+                    <Icon name="truck" size={18} />
+                    {t.availability.button}
                   </Link>
                 )}
                 {seesJobs && (

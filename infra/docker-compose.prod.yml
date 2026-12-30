@@ -28,6 +28,9 @@ x-api-env: &api-env
   STT_URL: ${STT_URL:-}
   STT_API_KEY: ${STT_API_KEY:-}
   STT_MODEL: ${STT_MODEL:-}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-}
 
 services:
   postgres:

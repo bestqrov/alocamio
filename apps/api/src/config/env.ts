@@ -43,6 +43,11 @@ const envSchema = z.object({
   STT_URL: z.url().optional(),
   STT_API_KEY: z.string().min(1).optional(),
   STT_MODEL: z.string().min(1).max(80).default('whisper-1'),
+  /** Phone notifications (Web Push). Without both keys the feature is off and hidden. */
+  VAPID_PUBLIC_KEY: z.string().regex(/^[A-Za-z0-9_-]{87}$/).optional(),
+  VAPID_PRIVATE_KEY: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+  /** Contact given to the push services: https:// or mailto: address. Defaults to the first CORS origin. */
+  VAPID_SUBJECT: z.string().regex(/^(https:\/\/|mailto:)/).optional(),
   /** Where private files live: local disk (single server) or any S3-compatible bucket (MinIO, R2, AWS). */
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   S3_ENDPOINT: z.url().optional(),
@@ -78,6 +83,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (e.STT_PROVIDER !== 'none' && (!e.STT_URL || !e.STT_API_KEY)) {
     throw new Error('Invalid environment configuration:\n  - STT_URL and STT_API_KEY are required when STT_PROVIDER is set');
+  }
+  if (!e.VAPID_PUBLIC_KEY !== !e.VAPID_PRIVATE_KEY) {
+    throw new Error('Invalid environment configuration:\n  - VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY go together');
   }
   if (e.STORAGE_DRIVER === 's3' && (!e.S3_ENDPOINT || !e.S3_BUCKET || !e.S3_ACCESS_KEY_ID || !e.S3_SECRET_ACCESS_KEY)) {
     throw new Error('Invalid environment configuration:\n  - S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required when STORAGE_DRIVER=s3');

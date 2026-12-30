@@ -30,27 +30,29 @@ enum Locale {
 }
 
 model User {
-  id                String     @id @default(uuid(7)) @db.Uuid
-  fullName          String     @map("full_name") @db.VarChar(80)
+  id                String                @id @default(uuid(7)) @db.Uuid
+  fullName          String                @map("full_name") @db.VarChar(80)
   /// E.164, e.g. +212612345678
-  phone             String?    @unique @db.VarChar(20)
+  phone             String?               @unique @db.VarChar(20)
   /// Always stored lower-case
-  email             String?    @unique @db.VarChar(254)
-  passwordHash      String     @map("password_hash")
-  status            UserStatus @default(ACTIVE)
-  suspendedReason   String?    @map("suspended_reason") @db.VarChar(500)
-  locale            Locale     @default(ar)
-  phoneVerifiedAt   DateTime?  @map("phone_verified_at") @db.Timestamptz(3)
-  emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  email             String?               @unique @db.VarChar(254)
+  passwordHash      String                @map("password_hash")
+  status            UserStatus            @default(ACTIVE)
+  suspendedReason   String?               @map("suspended_reason") @db.VarChar(500)
+  locale            Locale                @default(ar)
+  phoneVerifiedAt   DateTime?             @map("phone_verified_at") @db.Timestamptz(3)
+  emailVerifiedAt   DateTime?             @map("email_verified_at") @db.Timestamptz(3)
   /// TOTP secret, AES-256-GCM sealed (v1.iv.tag.data). Set at setup; active once mfaEnabledAt is set.
-  mfaSecret         String?    @map("mfa_secret") @db.VarChar(200)
-  mfaEnabledAt      DateTime?  @map("mfa_enabled_at") @db.Timestamptz(3)
+  mfaSecret         String?               @map("mfa_secret") @db.VarChar(200)
+  mfaEnabledAt      DateTime?             @map("mfa_enabled_at") @db.Timestamptz(3)
   /// Last accepted TOTP step: a code is never accepted twice.
-  mfaLastStep       Int?       @map("mfa_last_step")
+  mfaLastStep       Int?                  @map("mfa_last_step")
   /// SHA-256 of unused recovery codes.
-  mfaRecoveryHashes String[]   @map("mfa_recovery_hashes")
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  mfaRecoveryHashes String[]              @map("mfa_recovery_hashes")
+  availabilities    VehicleAvailability[] @relation("AvailabilityCarrier")
+  pushSubscriptions PushSubscription[]
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   roles     UserRole[]    @relation("UserRoles")
   sessions  AuthSession[]
@@ -238,20 +240,21 @@ model CarrierProfile {
 }
 
 model Company {
-  id              String             @id @default(uuid(7)) @db.Uuid
-  legalName       String             @map("legal_name") @db.VarChar(120)
-  tradeName       String?            @map("trade_name") @db.VarChar(120)
+  id              String                @id @default(uuid(7)) @db.Uuid
+  legalName       String                @map("legal_name") @db.VarChar(120)
+  tradeName       String?               @map("trade_name") @db.VarChar(120)
   /// Identifiant Commun de l'Entreprise (15 digits)
-  ice             String?            @unique @db.Char(15)
-  city            String             @db.VarChar(80)
-  phone           String             @db.VarChar(20)
-  status          VerificationStatus @default(PENDING)
-  rejectionReason String?            @map("rejection_reason") @db.VarChar(500)
-  verifiedAt      DateTime?          @map("verified_at") @db.Timestamptz(3)
-  verifiedById    String?            @map("verified_by_id") @db.Uuid
-  createdById     String             @map("created_by_id") @db.Uuid
-  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  ice             String?               @unique @db.Char(15)
+  city            String                @db.VarChar(80)
+  phone           String                @db.VarChar(20)
+  status          VerificationStatus    @default(PENDING)
+  rejectionReason String?               @map("rejection_reason") @db.VarChar(500)
+  verifiedAt      DateTime?             @map("verified_at") @db.Timestamptz(3)
+  verifiedById    String?               @map("verified_by_id") @db.Uuid
+  createdById     String                @map("created_by_id") @db.Uuid
+  availabilities  VehicleAvailability[]
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   members   CompanyMember[]
   vehicles  Vehicle[]
@@ -286,33 +289,34 @@ model CompanyMember {
 
 /// Owned either by one carrier (owner_user_id) or by one company (company_id), never both: enforced by a CHECK.
 model Vehicle {
-  id               String           @id @default(uuid(7)) @db.Uuid
-  ownerUserId      String?          @map("owner_user_id") @db.Uuid
-  companyId        String?          @map("company_id") @db.Uuid
-  assignedDriverId String?          @map("assigned_driver_id") @db.Uuid
+  id               String                @id @default(uuid(7)) @db.Uuid
+  ownerUserId      String?               @map("owner_user_id") @db.Uuid
+  companyId        String?               @map("company_id") @db.Uuid
+  assignedDriverId String?               @map("assigned_driver_id") @db.Uuid
   category         VehicleCategory
   /// Normalised (upper-case, dash-separated)
-  plateNumber      String           @unique @map("plate_number") @db.VarChar(16)
-  make             String?          @db.VarChar(40)
-  model            String?          @db.VarChar(40)
-  year             Int?             @db.SmallInt
-  maxWeightKg      Int              @map("max_weight_kg")
+  plateNumber      String                @unique @map("plate_number") @db.VarChar(16)
+  make             String?               @db.VarChar(40)
+  model            String?               @db.VarChar(40)
+  year             Int?                  @db.SmallInt
+  maxWeightKg      Int                   @map("max_weight_kg")
   /// Gross weight on the carte grise (PTAC, or PTRA with a trailer). Informative until the licence rules are confirmed.
-  grossWeightKg    Int?             @map("gross_weight_kg")
-  bodyType         VehicleBodyType? @map("body_type")
-  trailerPlate     String?          @map("trailer_plate") @db.VarChar(20)
-  cargoLengthCm    Int?             @map("cargo_length_cm")
-  cargoWidthCm     Int?             @map("cargo_width_cm")
-  cargoHeightCm    Int?             @map("cargo_height_cm")
-  refrigerated     Boolean          @default(false)
-  minTempC         Int?             @map("min_temp_c") @db.SmallInt
-  maxTempC         Int?             @map("max_temp_c") @db.SmallInt
-  status           VehicleStatus    @default(PENDING_VERIFICATION)
-  rejectionReason  String?          @map("rejection_reason") @db.VarChar(500)
-  verifiedAt       DateTime?        @map("verified_at") @db.Timestamptz(3)
-  verifiedById     String?          @map("verified_by_id") @db.Uuid
-  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  grossWeightKg    Int?                  @map("gross_weight_kg")
+  bodyType         VehicleBodyType?      @map("body_type")
+  trailerPlate     String?               @map("trailer_plate") @db.VarChar(20)
+  cargoLengthCm    Int?                  @map("cargo_length_cm")
+  cargoWidthCm     Int?                  @map("cargo_width_cm")
+  cargoHeightCm    Int?                  @map("cargo_height_cm")
+  refrigerated     Boolean               @default(false)
+  minTempC         Int?                  @map("min_temp_c") @db.SmallInt
+  maxTempC         Int?                  @map("max_temp_c") @db.SmallInt
+  status           VehicleStatus         @default(PENDING_VERIFICATION)
+  rejectionReason  String?               @map("rejection_reason") @db.VarChar(500)
+  verifiedAt       DateTime?             @map("verified_at") @db.Timestamptz(3)
+  verifiedById     String?               @map("verified_by_id") @db.Uuid
+  availabilities   VehicleAvailability[]
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   owner          User?             @relation("VehicleOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   company        Company?          @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -407,11 +411,13 @@ model City {
   /// Groups a city with its surroundings (e.g. Agadir + Inezgane); its own slug when alone.
   zone   String @db.VarChar(40)
 
-  pickups   TransportRequest[] @relation("PickupCity")
-  dropoffs  TransportRequest[] @relation("DropoffCity")
-  tripsFrom Trip[]             @relation("TripOrigin")
-  tripsTo   Trip[]             @relation("TripDestination")
-  tripStops TripStop[]
+  pickups                  TransportRequest[]    @relation("PickupCity")
+  dropoffs                 TransportRequest[]    @relation("DropoffCity")
+  tripsFrom                Trip[]                @relation("TripOrigin")
+  tripsTo                  Trip[]                @relation("TripDestination")
+  tripStops                TripStop[]
+  availabilities           VehicleAvailability[] @relation("AvailabilityCity")
+  availabilityDestinations VehicleAvailability[] @relation("AvailabilityDestination")
 
   @@index([zone])
   @@map("cities")
@@ -498,6 +504,8 @@ model TransportRequest {
   /// Straight-line (PostGIS geography) distance between pickup and drop-off, set at publish.
   distanceKm               Int?                   @map("distance_km")
   publishedAt              DateTime?              @map("published_at") @db.Timestamptz(3)
+  /// When matching carriers were told about it (once).
+  matchNotifiedAt          DateTime?              @map("match_notified_at") @db.Timestamptz(3)
   cancelledAt              DateTime?              @map("cancelled_at") @db.Timestamptz(3)
   cancelReason             String?                @map("cancel_reason") @db.VarChar(500)
   createdAt                DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -593,8 +601,15 @@ model RequestStatusEvent {
 // Phase 4 — trips, offers, bookings
 // ---------------------------------------------------------------------------
 
+enum AvailabilityStatus {
+  ACTIVE
+  ENDED
+}
+
 enum TripStatus {
   OPEN
+  /// On the road: no longer offered to customers
+  DEPARTED
   CANCELLED
   COMPLETED
 }
@@ -664,11 +679,76 @@ model Trip {
   stops       TripStop[]
   voiceNote   VoiceNote?
 
+  /// How far from the route a pickup or drop-off may be; null = platform default.
+  maxDetourKm       Int?    @map("max_detour_km") @db.SmallInt
+  acceptsAlongRoute Boolean @default(true) @map("accepts_along_route")
+  /// Set on the way back published together with an outbound trip.
+  returnOfId        String? @unique @map("return_of_id") @db.Uuid
+  returnOf          Trip?   @relation("TripReturn", fields: [returnOfId], references: [id], onDelete: SetNull)
+  returnTrip        Trip?   @relation("TripReturn")
+
   @@index([status, departureDate])
   @@index([originCityId, destinationCityId])
   @@index([carrierUserId])
   @@index([companyId])
   @@map("trips")
+}
+
+/// A vehicle free to load now (or from a given time), with or without a preferred destination. One ACTIVE per vehicle (partial unique index).
+/// The position is given once by the carrier, rounded to about 1 km, never tracked, and erased when the availability ends.
+model VehicleAvailability {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  carrierUserId      String?            @map("carrier_user_id") @db.Uuid
+  companyId          String?            @map("company_id") @db.Uuid
+  vehicleId          String             @map("vehicle_id") @db.Uuid
+  createdById        String             @map("created_by_id") @db.Uuid
+  cityId             Int                @map("city_id")
+  lat                Float?
+  lng                Float?
+  destinationCityId  Int?               @map("destination_city_id")
+  viaCityIds         Int[]              @default([]) @map("via_city_ids")
+  maxDetourKm        Int                @default(30) @map("max_detour_km") @db.SmallInt
+  capacityKg         Int                @map("capacity_kg")
+  reservedKg         Int                @default(0) @map("reserved_kg")
+  /// Empty = any cargo the vehicle can carry.
+  acceptedCategories CargoCategory[]    @map("accepted_categories")
+  availableFrom      DateTime           @map("available_from") @db.Timestamptz(3)
+  availableUntil     DateTime           @map("available_until") @db.Timestamptz(3)
+  notes              String?            @db.VarChar(500)
+  status             AvailabilityStatus @default(ACTIVE)
+  endedAt            DateTime?          @map("ended_at") @db.Timestamptz(3)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  carrier     User?     @relation("AvailabilityCarrier", fields: [carrierUserId], references: [id], onDelete: Restrict)
+  company     Company?  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  vehicle     Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  city        City      @relation("AvailabilityCity", fields: [cityId], references: [id], onDelete: Restrict)
+  destination City?     @relation("AvailabilityDestination", fields: [destinationCityId], references: [id], onDelete: Restrict)
+  offers      Offer[]
+  bookings    Booking[]
+
+  @@index([status, availableUntil])
+  @@index([carrierUserId])
+  @@index([companyId])
+  @@index([vehicleId])
+  @@map("vehicle_availabilities")
+}
+
+/// A browser or phone that accepted notifications.
+model PushSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  endpoint  String   @unique @db.VarChar(1000)
+  p256dh    String   @db.VarChar(200)
+  auth      String   @db.VarChar(100)
+  locale    Locale   @default(ar)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }
 
 /// Cities the trip passes through, in order, without its origin and destination.
@@ -700,27 +780,29 @@ model ServiceArea {
 
 /// A carrier's price for a request. Made by one carrier or one company (CHECK), always with a vehicle.
 model Offer {
-  id                   String      @id @default(uuid(7)) @db.Uuid
-  requestId            String      @map("request_id") @db.Uuid
-  carrierUserId        String?     @map("carrier_user_id") @db.Uuid
-  companyId            String?     @map("company_id") @db.Uuid
-  vehicleId            String      @map("vehicle_id") @db.Uuid
-  tripId               String?     @map("trip_id") @db.Uuid
-  createdById          String      @map("created_by_id") @db.Uuid
+  id                   String               @id @default(uuid(7)) @db.Uuid
+  requestId            String               @map("request_id") @db.Uuid
+  carrierUserId        String?              @map("carrier_user_id") @db.Uuid
+  companyId            String?              @map("company_id") @db.Uuid
+  vehicleId            String               @map("vehicle_id") @db.Uuid
+  tripId               String?              @map("trip_id") @db.Uuid
+  availabilityId       String?              @map("availability_id") @db.Uuid
+  availability         VehicleAvailability? @relation(fields: [availabilityId], references: [id], onDelete: Restrict)
+  createdById          String               @map("created_by_id") @db.Uuid
   /// Integer centimes
-  priceCentimes        Int         @map("price_centimes")
-  currency             String      @default("MAD") @db.Char(3)
-  includesLoading      Boolean     @default(false) @map("includes_loading")
-  includesUnloading    Boolean     @default(false) @map("includes_unloading")
-  includesTolls        Boolean     @default(false) @map("includes_tolls")
-  extraServices        String?     @map("extra_services") @db.VarChar(300)
-  notes                String?     @db.VarChar(500)
-  validUntil           DateTime    @map("valid_until") @db.Timestamptz(3)
-  status               OfferStatus @default(PENDING)
+  priceCentimes        Int                  @map("price_centimes")
+  currency             String               @default("MAD") @db.Char(3)
+  includesLoading      Boolean              @default(false) @map("includes_loading")
+  includesUnloading    Boolean              @default(false) @map("includes_unloading")
+  includesTolls        Boolean              @default(false) @map("includes_tolls")
+  extraServices        String?              @map("extra_services") @db.VarChar(300)
+  notes                String?              @db.VarChar(500)
+  validUntil           DateTime             @map("valid_until") @db.Timestamptz(3)
+  status               OfferStatus          @default(PENDING)
   /// Last price the customer proposed, if any (full history in offer_events)
-  counterPriceCentimes Int?        @map("counter_price_centimes")
-  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  counterPriceCentimes Int?                 @map("counter_price_centimes")
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   request TransportRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
   carrier User?            @relation("OfferCarrier", fields: [carrierUserId], references: [id], onDelete: Restrict)
@@ -755,33 +837,38 @@ model OfferEvent {
 /// The agreement created by accepting one offer. One per request and one per offer (unique), so a request can
 /// never be booked twice even under concurrent acceptance.
 model Booking {
-  id                  String         @id @default(uuid(7)) @db.Uuid
-  requestId           String         @unique @map("request_id") @db.Uuid
-  offerId             String         @unique @map("offer_id") @db.Uuid
-  customerId          String         @map("customer_id") @db.Uuid
-  carrierUserId       String?        @map("carrier_user_id") @db.Uuid
-  companyId           String?        @map("company_id") @db.Uuid
-  vehicleId           String         @map("vehicle_id") @db.Uuid
-  tripId              String?        @map("trip_id") @db.Uuid
-  agreedPriceCentimes Int            @map("agreed_price_centimes")
-  currency            String         @default("MAD") @db.Char(3)
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  requestId           String               @unique @map("request_id") @db.Uuid
+  offerId             String               @unique @map("offer_id") @db.Uuid
+  customerId          String               @map("customer_id") @db.Uuid
+  carrierUserId       String?              @map("carrier_user_id") @db.Uuid
+  companyId           String?              @map("company_id") @db.Uuid
+  vehicleId           String               @map("vehicle_id") @db.Uuid
+  tripId              String?              @map("trip_id") @db.Uuid
+  availabilityId      String?              @map("availability_id") @db.Uuid
+  availability        VehicleAvailability? @relation(fields: [availabilityId], references: [id], onDelete: Restrict)
+  /// Part of the trip's route with the cargo on board, 0 to 1; null = all of it.
+  routeFrom           Float?               @map("route_from")
+  routeTo             Float?               @map("route_to")
+  agreedPriceCentimes Int                  @map("agreed_price_centimes")
+  currency            String               @default("MAD") @db.Char(3)
   /// Weight reserved on the trip, if any
-  reservedKg          Int            @default(0) @map("reserved_kg")
-  paymentStatus       PaymentStatus  @default(PENDING) @map("payment_status")
+  reservedKg          Int                  @default(0) @map("reserved_kg")
+  paymentStatus       PaymentStatus        @default(PENDING) @map("payment_status")
   /// Declared by the carrier; not verified by the platform.
-  paymentMethod       PaymentMethod? @map("payment_method")
-  paymentReportedAt   DateTime?      @map("payment_reported_at") @db.Timestamptz(3)
-  paymentReportedById String?        @map("payment_reported_by_id") @db.Uuid
-  pickupStartedAt     DateTime?      @map("pickup_started_at") @db.Timestamptz(3)
-  pickedUpAt          DateTime?      @map("picked_up_at") @db.Timestamptz(3)
-  deliveredAt         DateTime?      @map("delivered_at") @db.Timestamptz(3)
-  deliveryNote        String?        @map("delivery_note") @db.VarChar(500)
-  completedAt         DateTime?      @map("completed_at") @db.Timestamptz(3)
-  cancelledAt         DateTime?      @map("cancelled_at") @db.Timestamptz(3)
-  cancelledById       String?        @map("cancelled_by_id") @db.Uuid
-  cancelReason        String?        @map("cancel_reason") @db.VarChar(500)
-  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  paymentMethod       PaymentMethod?       @map("payment_method")
+  paymentReportedAt   DateTime?            @map("payment_reported_at") @db.Timestamptz(3)
+  paymentReportedById String?              @map("payment_reported_by_id") @db.Uuid
+  pickupStartedAt     DateTime?            @map("pickup_started_at") @db.Timestamptz(3)
+  pickedUpAt          DateTime?            @map("picked_up_at") @db.Timestamptz(3)
+  deliveredAt         DateTime?            @map("delivered_at") @db.Timestamptz(3)
+  deliveryNote        String?              @map("delivery_note") @db.VarChar(500)
+  completedAt         DateTime?            @map("completed_at") @db.Timestamptz(3)
+  cancelledAt         DateTime?            @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById       String?              @map("cancelled_by_id") @db.Uuid
+  cancelReason        String?              @map("cancel_reason") @db.VarChar(500)
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   request  TransportRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
   offer    Offer            @relation(fields: [offerId], references: [id], onDelete: Restrict)
@@ -1000,6 +1087,8 @@ model Notification {
   type      String    @db.VarChar(40)
   data      Json
   readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  /// When it was handed to the push worker; null = waiting.
+  pushedAt  DateTime? @map("pushed_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -2,19 +2,14 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { notificationPath, notificationText } from '@alocamio/shared/notification-texts';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
 import type { NotificationItem, Page } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
-
-/** Where a notification leads: the booking once there is one, else the request. */
-function target(locale: Locale, n: NotificationItem): string | null {
-  if (typeof n.data.bookingId === 'string') return `/${locale}/bookings/${n.data.bookingId}`;
-  if (typeof n.data.requestId === 'string') return `/${locale}/requests/${n.data.requestId}`;
-  return null;
-}
+import { PushToggle } from './PushToggle';
 
 export function NotificationsView({ locale, t }: { locale: Locale; t: Dictionary }) {
   const [page, setPage] = useState(1);
@@ -38,6 +33,7 @@ export function NotificationsView({ locale, t }: { locale: Locale; t: Dictionary
   if (!data) return <p>{t.account.loading}</p>;
   return (
     <div className="stack">
+      <PushToggle locale={locale} t={t} />
       <div className="row">
         <span className="muted">{t.notifications.unread.replace('{n}', String(data.unread))}</span>
         {data.unread > 0 && (
@@ -50,8 +46,8 @@ export function NotificationsView({ locale, t }: { locale: Locale; t: Dictionary
       {data.items.length === 0 && <p className="muted">{t.notifications.empty}</p>}
       <ul className="list">
         {data.items.map((n) => {
-          const href = target(locale, n);
-          const text = t.notifications.types[n.type] ?? n.type;
+          const href = notificationPath(locale, n.data);
+          const text = notificationText(locale, n.type, n.data);
           return (
             <li key={n.id} className={`card notification${n.readAt ? '' : ' unread'}`}>
               {href ? (

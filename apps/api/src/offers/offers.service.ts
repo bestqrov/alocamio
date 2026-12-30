@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException, U
 import type { z } from 'zod';
 import {
   OPEN_REQUEST_STATUSES,
+  availabilityProblems,
   cargoFit,
   moroccoToday,
   redactContacts,
@@ -11,14 +12,15 @@ import {
   type createOfferSchema,
   type reviseOfferSchema,
 } from '@alocamio/shared';
-import { Prisma, type CargoItem, type City, type Offer, type OfferEvent, type OfferStatus, type RequestStatus, type TransportRequest, type Trip, type Vehicle } from '../generated/prisma/client';
+import { Prisma, type CargoItem, type City, type Offer, type OfferEvent, type OfferStatus, type RequestStatus, type TransportRequest, type Vehicle } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RequestStateService } from '../requests/request-state.service';
 import { NotificationsService } from '../notifications/notifications.module';
 import { PartiesService, partyOf } from './parties.service';
-import { isoDate } from './trips.service';
+import { reserveOnTrip, roomOnTrip } from './capacity';
+import { isExpired, isoDate } from './trips.service';
 
 type CreateOffer = z.output<typeof createOfferSchema>;
 type ReviseOffer = z.output<typeof reviseOfferSchema>;
@@ -104,6 +106,8 @@ export class OffersService {
       carrier: this.carrierName(o),
       vehicle: { category: o.vehicle.category, maxWeightKg: o.vehicle.maxWeightKg, refrigerated: o.vehicle.refrigerated },
       trip: o.trip ? { isReturn: o.trip.isReturn, departureDate: isoDate(o.trip.departureDate) } : null,
+      /** Offered from a vehicle announced as free, not from a planned trip. */
+      availableNow: o.availabilityId !== null,
       events: this.events(o, o.request.customerId),
     };
   }
@@ -116,6 +120,7 @@ export class OffersService {
       trip: o.trip
         ? { id: o.trip.id, isReturn: o.trip.isReturn, departureDate: isoDate(o.trip.departureDate), origin: city(o.trip.origin), destination: city(o.trip.destination) }
         : null,
+      availabilityId: o.availabilityId,
       request: {
         id: o.request.id,
         status: o.request.status,
@@ -161,16 +166,27 @@ export class OffersService {
     if (!fit.fits) throw new UnprocessableEntityException({ message: 'vehicle_not_compatible', problems: fit.problems });
   }
 
-  private async assertTrip(tx: Tx, user: AuthUser, tripId: string, vehicle: Vehicle, r: RequestWithItems): Promise<Trip> {
+  private async assertTrip(tx: Tx, user: AuthUser, tripId: string, vehicle: Vehicle, r: RequestWithItems): Promise<void> {
     const trip = await tx.trip.findFirst({ where: { id: tripId, ...(await this.parties.scope(user)) } });
     if (!trip) throw new NotFoundException('trip_not_found');
     if (trip.vehicleId !== vehicle.id) throw new UnprocessableEntityException('trip_vehicle_mismatch');
-    const problems = tripProblems(
-      { ...trip, departureDate: isoDate(trip.departureDate) },
-      { pickupDate: isoDate(r.pickupDate!), flexibleDays: r.flexibleDays, totalWeightKg: r.totalWeightKg, categories: r.items.map((i) => i.category) },
-    );
+    if (trip.status === 'DEPARTED' || (trip.status === 'OPEN' && isExpired(trip))) throw new ConflictException('trip_departed');
+    // Only what is on board on the load's own stretch of road counts.
+    const { onBoardKg } = await roomOnTrip(tx, tripId, { pickupCityId: r.pickupCityId!, dropoffCityId: r.dropoffCityId! });
+    const problems = tripProblems({ ...trip, reservedKg: onBoardKg, departureDate: isoDate(trip.departureDate) }, this.loadOf(r));
     if (problems.length) throw new UnprocessableEntityException({ message: 'trip_not_compatible', problems });
-    return trip;
+  }
+
+  private async assertAvailability(tx: Tx, user: AuthUser, id: string, vehicle: Vehicle, r: RequestWithItems): Promise<void> {
+    const a = await tx.vehicleAvailability.findFirst({ where: { id, ...(await this.parties.scope(user)) } });
+    if (!a) throw new NotFoundException('availability_not_found');
+    if (a.vehicleId !== vehicle.id) throw new UnprocessableEntityException('availability_vehicle_mismatch');
+    const problems = availabilityProblems(a, this.loadOf(r));
+    if (problems.length) throw new UnprocessableEntityException({ message: 'availability_not_compatible', problems });
+  }
+
+  private loadOf(r: RequestWithItems) {
+    return { pickupDate: isoDate(r.pickupDate!), flexibleDays: r.flexibleDays, totalWeightKg: r.totalWeightKg, categories: r.items.map((i) => i.category) };
   }
 
   // ---------------------------------------------------------------------------
@@ -186,6 +202,7 @@ export class OffersService {
       this.assertOpenAndCurrent(r);
       this.assertFits(vehicle, r);
       if (d.tripId) await this.assertTrip(tx, user, d.tripId, vehicle, r);
+      if (d.availabilityId) await this.assertAvailability(tx, user, d.availabilityId, vehicle, r);
 
       // One live offer per carrier party and request: revise it instead of stacking offers.
       const existing = await tx.offer.findFirst({
@@ -199,6 +216,7 @@ export class OffersService {
           ...party,
           vehicleId: vehicle.id,
           tripId: d.tripId ?? null,
+          availabilityId: d.availabilityId ?? null,
           createdById: user.id,
           priceCentimes: d.priceCentimes,
           includesLoading: d.includesLoading,
@@ -352,12 +370,21 @@ export class OffersService {
         this.assertFits(vehicle, request);
 
         let reservedKg = 0;
+        let segment: { routeFrom: number; routeTo: number } | null = null;
         if (offer.tripId) {
-          // Conditional increment: never above capacity, even if two bookings target the same trip at once.
+          segment = await reserveOnTrip(tx, offer.tripId, { pickupCityId: request.pickupCityId!, dropoffCityId: request.dropoffCityId!, kg: request.totalWeightKg });
+          // The row is locked now: what it says about the departure cannot change under us.
+          const trip = await tx.trip.findUniqueOrThrow({ where: { id: offer.tripId } });
+          if (trip.status !== 'OPEN' || isExpired(trip)) throw new ConflictException('trip_departed');
+          if (!segment) throw new ConflictException('trip_capacity_exceeded');
+          reservedKg = request.totalWeightKg;
+        }
+        if (offer.availabilityId) {
+          // The offer keeps its own validity even if the announcement ended meanwhile; ending it by hand closes its offers.
           const reserved = await tx.$executeRaw`
-            UPDATE trips SET reserved_kg = reserved_kg + ${request.totalWeightKg}, updated_at = now()
-            WHERE id = ${offer.tripId}::uuid AND status = 'OPEN' AND reserved_kg + ${request.totalWeightKg} <= capacity_kg`;
-          if (reserved !== 1) throw new ConflictException('trip_capacity_exceeded');
+            UPDATE vehicle_availabilities SET reserved_kg = reserved_kg + ${request.totalWeightKg}, updated_at = now()
+            WHERE id = ${offer.availabilityId}::uuid AND reserved_kg + ${request.totalWeightKg} <= capacity_kg`;
+          if (reserved !== 1) throw new ConflictException('availability_capacity_exceeded');
           reservedKg = request.totalWeightKg;
         }
 
@@ -382,6 +409,8 @@ export class OffersService {
             companyId: offer.companyId,
             vehicleId: offer.vehicleId,
             tripId: offer.tripId,
+            availabilityId: offer.availabilityId,
+            ...segment,
             agreedPriceCentimes: offer.priceCentimes,
             currency: offer.currency,
             reservedKg,

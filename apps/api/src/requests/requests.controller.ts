@@ -38,7 +38,7 @@ export class CitiesController {
   @Get()
   async list() {
     const [cities, open] = await Promise.all([this.requests.cities(), this.requests.openServices()]);
-    return cities.map(({ id, slug, nameAr, nameFr, zone }) => ({ id, slug, nameAr, nameFr, zone, services: open.get(zone) ?? [] }));
+    return cities.map(({ id, slug, nameAr, nameFr, zone, lat, lng }) => ({ id, slug, nameAr, nameFr, zone, lat, lng, services: open.get(zone) ?? [] }));
   }
 }
 

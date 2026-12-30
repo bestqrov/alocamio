@@ -93,6 +93,8 @@ export interface City {
 /** A city as listed for selection, with the services open from it. */
 export interface CityOption extends City {
   zone: string;
+  lat: number;
+  lng: number;
   services: ServiceType[];
 }
 
@@ -205,7 +207,9 @@ export interface Feed extends Page<FeedItem> {
 // Phase 4 — trips, offers, bookings
 export interface Trip {
   id: string;
-  status: 'OPEN' | 'CANCELLED' | 'COMPLETED';
+  status: 'OPEN' | 'DEPARTED' | 'CANCELLED' | 'COMPLETED';
+  /** Open, but its departure has passed: customers no longer see it. */
+  expired: boolean;
   origin: City;
   destination: City;
   /** Cities passed through, in order. */
@@ -219,9 +223,34 @@ export interface Trip {
   availableKg: number;
   acceptedCategories: CargoCategory[];
   isReturn: boolean;
+  /** Null = the platform's default. */
+  maxDetourKm: number | null;
+  acceptsAlongRoute: boolean;
+  returnOfId: string | null;
+  returnTripId: string | null;
   notes: string | null;
   cancelReason: string | null;
   vehicle: { id: string; category: VC; plateNumber: string; maxWeightKg: number; refrigerated: boolean };
+}
+
+/** A vehicle announced as free now, or from a given time. */
+export interface Availability {
+  id: string;
+  status: 'ACTIVE' | 'ENDED';
+  city: City;
+  hasPosition: boolean;
+  /** Null = anywhere. */
+  destination: City | null;
+  via: City[];
+  maxDetourKm: number;
+  capacityKg: number;
+  reservedKg: number;
+  availableKg: number;
+  acceptedCategories: CargoCategory[];
+  availableFrom: string;
+  availableUntil: string;
+  notes: string | null;
+  vehicle: Trip['vehicle'];
 }
 
 export interface ReturnSuggestion {
@@ -269,6 +298,7 @@ export interface OfferView {
   carrier: { kind: 'carrier' | 'company'; name: string; verified: boolean };
   vehicle: { id?: string; category: VC; maxWeightKg: number; refrigerated: boolean; plateNumber?: string };
   trip: { id?: string; isReturn: boolean; departureDate: string; origin?: City; destination?: City } | null;
+  availableNow: boolean;
   events: OfferEventView[];
   request?: { id: string; status: RequestStatus; pickupCity: City | null; dropoffCity: City | null; pickupDate: string | null; totalWeightKg: number };
 }
@@ -337,21 +367,22 @@ export interface Estimate {
 
 export type MatchReason =
   | { code: 'on_route'; pickupOffKm: number; dropoffOffKm: number }
+  | { code: 'near_pickup'; pickupOffKm: number }
   | { code: 'capacity_available'; availableKg: number; loadKg: number }
   | { code: 'vehicle_fits'; notes: FitNote[] }
   | { code: 'dates_compatible' | 'category_accepted' | 'return_trip' };
 
-export interface RequestMatch {
-  tripId: string;
+interface RequestMatchBase {
+  id: string;
   carrier: { kind: 'carrier' | 'company'; name: string; verified: boolean };
   vehicle: { category: VC; refrigerated: boolean };
   origin: City;
-  destination: City;
-  departureDate: string;
-  flexibleDays: number;
   isReturn: boolean;
   reasons: MatchReason[];
 }
+
+export type RequestMatch = RequestMatchBase &
+  ({ kind: 'trip'; destination: City; departureDate: string; flexibleDays: number } | { kind: 'availability'; destination: City | null; availableFrom: string; availableUntil: string });
 
 export interface TripMatch {
   request: FeedItem;

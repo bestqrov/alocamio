@@ -33,6 +33,7 @@ export function OfferCard({ locale, t, offer, children }: { locale: Locale; t: D
         {offer.vehicle.plateNumber && ` · ${offer.vehicle.plateNumber}`} · {offer.vehicle.maxWeightKg} {t.requests.kg}
         {offer.vehicle.refrigerated && ' · ❄'}
         {offer.trip?.isReturn && ` · ↩ ${o.returnTrip}`}
+        {offer.availableNow && ` · ${t.availability.now}`}
       </p>
       {includes.length > 0 && (
         <p>

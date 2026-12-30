@@ -1,12 +1,13 @@
-import { Body, Controller, Get, Global, HttpCode, Injectable, Module, Post, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Global, HttpCode, Injectable, Module, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { z } from 'zod';
-import { markReadSchema, notificationsQuerySchema, type NotificationType } from '@alocamio/shared';
+import { markReadSchema, notificationsQuerySchema, pushSubscribeSchema, pushUnsubscribeSchema, type NotificationType } from '@alocamio/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AuthUser, CurrentUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { MANAGER_ROLES } from '../companies/membership.service';
+import { PushService } from './push.service';
 
 type Db = Prisma.TransactionClient | PrismaService;
 export interface PartyRef {
@@ -20,7 +21,10 @@ export interface PartyRef {
  */
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly push: PushService,
+  ) {}
 
   /** The people who act for a carrier party: the carrier, or the company's active owners/managers (and the assigned driver). */
   async partyUsers(db: Db, party: PartyRef, vehicleId?: string): Promise<string[]> {
@@ -40,7 +44,9 @@ export class NotificationsService {
   async notify(db: Db, userIds: readonly string[], type: NotificationType, data: Record<string, string | number | boolean | null>, exceptUserId?: string | null): Promise<void> {
     const to = [...new Set(userIds)].filter((id) => id && id !== exceptUserId);
     if (!to.length) return;
-    await db.notification.createMany({ data: to.map((userId) => ({ userId, type, data })) });
+    // Without phone notifications nothing waits: turning them on later does not send old news.
+    const pushedAt = this.push.enabled ? null : new Date();
+    await db.notification.createMany({ data: to.map((userId) => ({ userId, type, data, pushedAt })) });
   }
 
   async list(userId: string, q: z.output<typeof notificationsQuerySchema>) {
@@ -50,7 +56,7 @@ export class NotificationsService {
       this.prisma.notification.count({ where }),
       this.prisma.notification.count({ where: { userId, readAt: null } }),
     ]);
-    return { items: items.map(({ userId: _u, ...n }) => n), page: q.page, pageSize: q.pageSize, total, unread };
+    return { items: items.map(({ userId: _u, pushedAt: _p, ...n }) => n), page: q.page, pageSize: q.pageSize, total, unread };
   }
 
   async unreadCount(userId: string) {
@@ -88,10 +94,34 @@ export class NotificationsController {
   }
 }
 
+@ApiTags('push')
+@Controller('push')
+export class PushController {
+  constructor(private readonly push: PushService) {}
+
+  @Get('config')
+  config() {
+    return this.push.config();
+  }
+
+  @Post('subscribe')
+  @HttpCode(204)
+  async subscribe(@Body(new ZodValidationPipe(pushSubscribeSchema)) body: z.output<typeof pushSubscribeSchema>, @CurrentUser() me: AuthUser) {
+    if (!this.push.enabled) throw new ConflictException('push_not_enabled');
+    await this.push.subscribe(me.id, body);
+  }
+
+  @Post('unsubscribe')
+  @HttpCode(204)
+  async unsubscribe(@Body(new ZodValidationPipe(pushUnsubscribeSchema)) body: z.output<typeof pushUnsubscribeSchema>, @CurrentUser() me: AuthUser) {
+    await this.push.unsubscribe(me.id, body.endpoint);
+  }
+}
+
 @Global()
 @Module({
-  controllers: [NotificationsController],
-  providers: [NotificationsService],
+  controllers: [NotificationsController, PushController],
+  providers: [NotificationsService, PushService],
   exports: [NotificationsService],
 })
 export class NotificationsModule {}

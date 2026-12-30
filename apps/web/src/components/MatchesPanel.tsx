@@ -5,10 +5,12 @@ import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import type { RequestMatch, TripMatch } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
+import { errorMessage } from './errors';
 import { MatchReasons } from './EstimateCard';
+import { dateTime } from './OfferCard';
 import { cityLabel } from './RequestsList';
 
-/** Customer: announced trips passing by this request. */
+/** Customer: free vehicles near the pickup and announced trips passing by. */
 export function RequestMatches({ locale, t, requestId }: { locale: Locale; t: Dictionary; requestId: string }) {
   const m = t.matching;
   const { data } = useLoad<{ items: RequestMatch[] }>(`/requests/${requestId}/matches`, locale);
@@ -22,13 +24,22 @@ export function RequestMatches({ locale, t, requestId }: { locale: Locale; t: Di
       ) : (
         <ul className="list">
           {data.items.map((x) => (
-            <li key={x.tripId} className="stack">
+            <li key={x.id} className="stack">
               <strong>
                 {x.isReturn && '↩ '}
                 {x.carrier.name} {x.carrier.verified && <span className="badge verified">{t.offers.verifiedCarrier}</span>}
               </strong>
               <span className="muted">
-                {cityLabel(x.origin, locale)} → {cityLabel(x.destination, locale)} · 📅 {x.departureDate} · {t.categories[x.vehicle.category]}
+                {x.kind === 'availability' ? (
+                  <>
+                    <span className="badge verified">{t.availability.now}</span> {cityLabel(x.origin, locale)} → {x.destination ? cityLabel(x.destination, locale) : t.availability.anywhere} · {t.availability.until} {dateTime(x.availableUntil, locale)}
+                  </>
+                ) : (
+                  <>
+                    {cityLabel(x.origin, locale)} → {cityLabel(x.destination, locale)} · 📅 {x.departureDate}
+                  </>
+                )}{' '}
+                · {t.categories[x.vehicle.category]}
               </span>
               <MatchReasons t={t} reasons={x.reasons} />
             </li>
@@ -39,11 +50,12 @@ export function RequestMatches({ locale, t, requestId }: { locale: Locale; t: Di
   );
 }
 
-/** Carrier: open requests that fit one of its trips. */
-export function TripMatches({ locale, t, tripId }: { locale: Locale; t: Dictionary; tripId: string }) {
-  const { data } = useLoad<{ items: TripMatch[] }>(`/trips/${tripId}/matches`, locale);
+/** Carrier: open requests that fit one of its trips or free vehicles (`source` is its API path). */
+export function CarrierMatches({ locale, t, source, empty }: { locale: Locale; t: Dictionary; source: string; empty: string }) {
+  const { data, error } = useLoad<{ items: TripMatch[] }>(`${source}/matches`, locale);
+  if (error) return <p className="error">{errorMessage(t, error)}</p>;
   if (!data) return <p>{t.account.loading}</p>;
-  if (!data.items.length) return <p className="muted">{t.matching.noneForTrip}</p>;
+  if (!data.items.length) return <p className="muted">{empty}</p>;
   return (
     <ul className="list">
       {data.items.map(({ request: q, reasons }) => (
