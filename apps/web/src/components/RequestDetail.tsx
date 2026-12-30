@@ -133,6 +133,7 @@ export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           {data.pickupTimeFrom && ` · ${data.pickupTimeFrom}–${data.pickupTimeTo ?? ''}`}
           {data.flexibleDays > 0 && ` · ${r.flexible.replace('{n}', String(data.flexibleDays))}`}
         </p>
+        {data.serviceType && <p className="muted">{t.services.names[data.serviceType]}</p>}
         {data.distanceKm != null && (
           <p className="muted">
             {r.distance}: ~{data.distanceKm} {r.km}

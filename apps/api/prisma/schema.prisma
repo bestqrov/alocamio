@@ -146,12 +146,15 @@ enum VerificationStatus {
 }
 
 enum VehicleCategory {
+  MOTORCYCLE
   TRIPORTEUR
   SMALL_UTILITY
   PICKUP
   CAMIONNETTE
   FOURGON
   TRUCK
+  HEAVY_TRUCK
+  SEMI_TRAILER
   SPECIALIZED_TRUCK
   REFRIGERATED_TRUCK
 }
@@ -169,7 +172,30 @@ enum VehicleDocumentType {
   INSURANCE
   TECHNICAL_INSPECTION
   TRANSPORT_AUTHORIZATION
+  TRAILER_CARTE_GRISE
+  TRAILER_INSURANCE
+  TRAILER_TECHNICAL_INSPECTION
+  SANITARY_APPROVAL
   OTHER
+}
+
+enum VehicleBodyType {
+  BOX
+  CURTAINSIDER
+  FLATBED
+  TIPPER
+  TANKER
+  LIVESTOCK
+  CONTAINER
+  OTHER
+}
+
+enum ServiceType {
+  /// Small parcels inside one city zone, asked for by motorcycle
+  MOTO_DELIVERY
+  /// Pickup and drop-off in the same city zone
+  LOCAL_TRANSPORT
+  INTERCITY
 }
 
 enum DocumentStatus {
@@ -260,29 +286,33 @@ model CompanyMember {
 
 /// Owned either by one carrier (owner_user_id) or by one company (company_id), never both: enforced by a CHECK.
 model Vehicle {
-  id               String          @id @default(uuid(7)) @db.Uuid
-  ownerUserId      String?         @map("owner_user_id") @db.Uuid
-  companyId        String?         @map("company_id") @db.Uuid
-  assignedDriverId String?         @map("assigned_driver_id") @db.Uuid
+  id               String           @id @default(uuid(7)) @db.Uuid
+  ownerUserId      String?          @map("owner_user_id") @db.Uuid
+  companyId        String?          @map("company_id") @db.Uuid
+  assignedDriverId String?          @map("assigned_driver_id") @db.Uuid
   category         VehicleCategory
   /// Normalised (upper-case, dash-separated)
-  plateNumber      String          @unique @map("plate_number") @db.VarChar(16)
-  make             String?         @db.VarChar(40)
-  model            String?         @db.VarChar(40)
-  year             Int?            @db.SmallInt
-  maxWeightKg      Int             @map("max_weight_kg")
-  cargoLengthCm    Int?            @map("cargo_length_cm")
-  cargoWidthCm     Int?            @map("cargo_width_cm")
-  cargoHeightCm    Int?            @map("cargo_height_cm")
-  refrigerated     Boolean         @default(false)
-  minTempC         Int?            @map("min_temp_c") @db.SmallInt
-  maxTempC         Int?            @map("max_temp_c") @db.SmallInt
-  status           VehicleStatus   @default(PENDING_VERIFICATION)
-  rejectionReason  String?         @map("rejection_reason") @db.VarChar(500)
-  verifiedAt       DateTime?       @map("verified_at") @db.Timestamptz(3)
-  verifiedById     String?         @map("verified_by_id") @db.Uuid
-  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  plateNumber      String           @unique @map("plate_number") @db.VarChar(16)
+  make             String?          @db.VarChar(40)
+  model            String?          @db.VarChar(40)
+  year             Int?             @db.SmallInt
+  maxWeightKg      Int              @map("max_weight_kg")
+  /// Gross weight on the carte grise (PTAC, or PTRA with a trailer). Informative until the licence rules are confirmed.
+  grossWeightKg    Int?             @map("gross_weight_kg")
+  bodyType         VehicleBodyType? @map("body_type")
+  trailerPlate     String?          @map("trailer_plate") @db.VarChar(20)
+  cargoLengthCm    Int?             @map("cargo_length_cm")
+  cargoWidthCm     Int?             @map("cargo_width_cm")
+  cargoHeightCm    Int?             @map("cargo_height_cm")
+  refrigerated     Boolean          @default(false)
+  minTempC         Int?             @map("min_temp_c") @db.SmallInt
+  maxTempC         Int?             @map("max_temp_c") @db.SmallInt
+  status           VehicleStatus    @default(PENDING_VERIFICATION)
+  rejectionReason  String?          @map("rejection_reason") @db.VarChar(500)
+  verifiedAt       DateTime?        @map("verified_at") @db.Timestamptz(3)
+  verifiedById     String?          @map("verified_by_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   owner          User?             @relation("VehicleOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   company        Company?          @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -374,12 +404,16 @@ model City {
   nameFr String @map("name_fr") @db.VarChar(60)
   lat    Float
   lng    Float
+  /// Groups a city with its surroundings (e.g. Agadir + Inezgane); its own slug when alone.
+  zone   String @db.VarChar(40)
 
   pickups   TransportRequest[] @relation("PickupCity")
   dropoffs  TransportRequest[] @relation("DropoffCity")
   tripsFrom Trip[]             @relation("TripOrigin")
   tripsTo   Trip[]             @relation("TripDestination")
+  tripStops TripStop[]
 
+  @@index([zone])
   @@map("cities")
 }
 
@@ -405,6 +439,7 @@ enum CargoCategory {
   FOOD_DRY
   FRESH_PRODUCE
   FROZEN
+  FISH_SEAFOOD
   AGRICULTURAL
   PARCELS
   TEXTILES
@@ -456,6 +491,8 @@ model TransportRequest {
   loadingBy                LoadingResponsibility? @map("loading_by")
   notes                    String?                @db.VarChar(1000)
   declaresRestrictedGoods  Boolean                @default(false) @map("declares_restricted_goods")
+  /// Derived from the two city zones and the chosen vehicle on every save; null until both cities are set.
+  serviceType              ServiceType?           @map("service_type")
   /// Total declared weight, kept in sync with cargo items on every save.
   totalWeightKg            Int                    @default(0) @map("total_weight_kg")
   /// Straight-line (PostGIS geography) distance between pickup and drop-off, set at publish.
@@ -482,6 +519,7 @@ model TransportRequest {
   @@index([status, pickupDate])
   @@index([pickupCityId])
   @@index([dropoffCityId])
+  @@index([serviceType])
   @@map("transport_requests")
 }
 
@@ -623,6 +661,7 @@ model Trip {
   destination City       @relation("TripDestination", fields: [destinationCityId], references: [id], onDelete: Restrict)
   offers      Offer[]
   bookings    Booking[]
+  stops       TripStop[]
   voiceNote   VoiceNote?
 
   @@index([status, departureDate])
@@ -630,6 +669,33 @@ model Trip {
   @@index([carrierUserId])
   @@index([companyId])
   @@map("trips")
+}
+
+/// Cities the trip passes through, in order, without its origin and destination.
+model TripStop {
+  tripId   String @map("trip_id") @db.Uuid
+  position Int    @db.SmallInt
+  cityId   Int    @map("city_id")
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  city City @relation(fields: [cityId], references: [id], onDelete: Restrict)
+
+  @@id([tripId, position])
+  @@unique([tripId, cityId])
+  @@index([cityId])
+  @@map("trip_stops")
+}
+
+/// Which service is open in which zone (by pickup). A missing row means closed.
+model ServiceArea {
+  zone        String      @db.VarChar(40)
+  service     ServiceType
+  enabled     Boolean     @default(false)
+  updatedById String?     @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([zone, service])
+  @@map("service_areas")
 }
 
 /// A carrier's price for a request. Made by one carrier or one company (CHECK), always with a vehicle.

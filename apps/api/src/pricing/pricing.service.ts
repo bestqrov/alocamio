@@ -24,6 +24,7 @@ export function priceInput(r: TransportRequest & { items: CargoItem[] }, distanc
   return {
     distanceKm,
     preferredVehicleCategory: r.preferredVehicleCategory,
+    serviceType: r.serviceType,
     totalWeightKg: r.totalWeightKg,
     items: r.items.map((i) => ({ category: i.category, fragile: i.fragile, requiresRefrigeration: i.requiresRefrigeration, specialHandling: i.specialHandling })),
     needsLoading: r.needsLoading,

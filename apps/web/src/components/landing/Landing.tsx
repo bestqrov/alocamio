@@ -198,7 +198,7 @@ export function Landing({ locale, t }: { locale: Locale; t: Dictionary }) {
             <Icon name="truck" size={32} />
             <h2>{L.cta.carrier.title}</h2>
             <p>{L.cta.carrier.text}</p>
-            <Link href={`/${locale}/register`} className="l-btn dark">
+            <Link href={`/${locale}/register?role=carrier`} className="l-btn dark">
               {L.cta.carrier.button}
             </Link>
           </article>

@@ -1,30 +1,31 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CargoItemInput, RequestDraftInput } from '@alocamio/shared';
 import {
   CARGO_CATEGORIES,
+  COLD_CARGO_CATEGORIES,
   LOADING_RESPONSIBILITIES,
   MAX_CARGO_ITEMS,
   MAX_FLEXIBLE_DAYS,
   QUANTITY_UNITS,
   VEHICLE_CATEGORIES,
-  VEHICLE_CATEGORY_TYPICAL_MAX_KG,
   VEHICLE_MAX_WEIGHT_KG,
 } from '@alocamio/shared/constants';
-import { moroccoToday, publishProblems } from '@alocamio/shared/rules';
+import { moroccoToday, publishProblems, serviceTypeOf, suggestVehicle } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api, ApiError } from '@/lib/api';
 import { clearDraft, readDraft, syncDraft, writeDraft, type LocalDraft } from '@/lib/request-draft';
-import type { City, Estimate, OwnerRequest, RequestMedia } from '@/lib/types';
+import type { City, CityOption, Estimate, OwnerRequest, RequestMedia } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { MediaGallery } from './MediaGallery';
 import { EstimateCard } from './EstimateCard';
 
 type Item = CargoItemInput;
+const isCold = (c: string) => (COLD_CARGO_CATEGORIES as readonly string[]).includes(c);
 
 const blankItem = (): Item => ({ category: 'FURNITURE', description: '', quantity: 1, quantityUnit: 'PIECE', weightKg: 0, weightIsEstimate: true, dimensionsAreEstimate: true });
 
@@ -66,7 +67,7 @@ const transport = {
 export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary; id?: string }) {
   const router = useRouter();
   const r = t.requests;
-  const { data: cities } = useLoad<City[]>('/cities', locale);
+  const { data: cities } = useLoad<CityOption[]>('/cities', locale);
   const [local, setLocal] = useState<LocalDraft | null>(null);
   const [media, setMedia] = useState<RequestMedia[]>([]);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
@@ -144,10 +145,11 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
   const draft = local?.draft;
   const items = draft?.items ?? [];
   const totalWeight = items.reduce((s, i) => s + (Number(i.weightKg) || 0), 0);
-  const suggested = useMemo(
-    () => (totalWeight > 0 ? VEHICLE_CATEGORIES.filter((c) => c !== 'SPECIALIZED_TRUCK' && c !== 'REFRIGERATED_TRUCK').find((c) => VEHICLE_CATEGORY_TYPICAL_MAX_KG[c] >= totalWeight) : undefined),
-    [totalWeight],
-  );
+  const cityOf = (cid: number | null | undefined) => cities?.find((c) => c.id === cid);
+  const pickupCity = cityOf(draft?.pickupCityId);
+  const service = serviceTypeOf(pickupCity, cityOf(draft?.dropoffCityId), draft?.preferredVehicleCategory);
+  const notOpenYet = !!service && !!pickupCity && !pickupCity.services.includes(service);
+  const suggested = suggestVehicle(totalWeight, service);
   const problems = draft ? publishProblems({ ...draft, flexibleDays: draft.flexibleDays ?? 0, needsLoading: !!draft.needsLoading, needsUnloading: !!draft.needsUnloading, declaresRestrictedGoods: !!draft.declaresRestrictedGoods, items: items as never }, moroccoToday()) : [];
 
   if (!local || !draft) return message ? <p className="error" role="alert">{message.text}</p> : <p>{t.account.loading}</p>;
@@ -244,10 +246,22 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
 
       {local.dirty && <p className="muted">{r.pendingSync}</p>}
 
+      {service && (
+        <p className="card">
+          {t.services.label}: <strong>{t.services.names[service]}</strong>
+        </p>
+      )}
+      {notOpenYet && (
+        <p className="card" role="status">
+          {t.services.soon.replace('{service}', t.services.names[service]).replace('{city}', cityName(pickupCity))}
+        </p>
+      )}
+
       {step === 0 && (
         <>
           {place('pickup')}
           {place('dropoff')}
+          {service === 'LOCAL_TRANSPORT' && pickupCity?.services.includes('MOTO_DELIVERY') && <p className="muted">{t.services.motoHint}</p>}
           <fieldset className="card form">
             <label>
               {r.date}
@@ -280,7 +294,12 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
               </legend>
               <label>
                 {r.itemCategory}
-                <select value={it.category} onChange={(e) => setItem(k, { category: e.target.value as Item['category'] })}>
+                <select value={it.category} onChange={(e) => {
+                    const category = e.target.value as Item['category'];
+                    // Frozen goods and fish travel cold: tick it, and untick it when leaving them. The customer can still change it.
+                    const cold = isCold(category) ? { requiresRefrigeration: true } : isCold(it.category) ? { requiresRefrigeration: false, minTempC: null, maxTempC: null } : {};
+                    setItem(k, { category, ...cold });
+                  }}>
                   {CARGO_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
                       {t.cargoCategories[c]}
@@ -343,6 +362,7 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
                 />
                 {r.requiresRefrigeration}
               </label>
+              {isCold(it.category) && <p className="muted">{t.services.coldAuto}</p>}
               {it.requiresRefrigeration && (
                 <div className="grid3">
                   <label>
@@ -454,7 +474,7 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
                 <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
                 {r.confirm}
               </label>
-              <button type="button" className="button primary" disabled={!confirmed || busy} onClick={publish}>
+              <button type="button" className="button primary" disabled={!confirmed || busy || notOpenYet} onClick={publish}>
                 {busy ? t.form.working : r.publish}
               </button>
             </>

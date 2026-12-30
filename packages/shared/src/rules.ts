@@ -1,4 +1,5 @@
 // Zod-free business rules, safe to import in the browser via "@alocamio/shared/rules".
+import { VEHICLE_CATEGORY_TYPICAL_MAX_KG, type ServiceType, type VehicleCategory, type VehicleDocumentType } from './constants';
 import type { RequestDraft } from './requests';
 
 export type PublishProblem =
@@ -23,9 +24,12 @@ export function publishProblems(d: Partial<RequestDraft>, today: string): Publis
   return p;
 }
 
-/** Today's date in Morocco (Africa/Casablanca), as YYYY-MM-DD. */
+/** Morocco has been on GMT all year since this moment (tz database 2026c-f). Node 20 and older phones still say GMT+1. */
+const MOROCCO_GMT_SINCE = Date.UTC(2026, 8, 20, 2);
+
+/** Today's date in Morocco, as YYYY-MM-DD. The same answer on the server and on every phone. */
 export function moroccoToday(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: now.getTime() >= MOROCCO_GMT_SINCE ? 'UTC' : 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
 // ---------------------------------------------------------------------------
@@ -241,6 +245,7 @@ export interface PriceInput {
   needsUnloading: boolean;
   loadingBy: string | null;
   pickupDate: string | null;
+  serviceType?: ServiceType | null;
 }
 
 export type PriceFactor =
@@ -256,7 +261,15 @@ export type PriceEstimate =
   | { available: false; reason: 'no_pricing_rules' | 'distance_unknown' | 'no_vehicle_class' | 'category_not_priced' | 'weight_unknown' };
 
 /** Order in which vehicle classes are suggested when the customer did not choose one. */
-const SUGGEST_ORDER = ['TRIPORTEUR', 'SMALL_UTILITY', 'PICKUP', 'FOURGON', 'CAMIONNETTE', 'TRUCK'];
+const SUGGEST_ORDER = ['MOTORCYCLE', 'TRIPORTEUR', 'SMALL_UTILITY', 'PICKUP', 'FOURGON', 'CAMIONNETTE', 'TRUCK', 'HEAVY_TRUCK', 'SEMI_TRAILER'] as const satisfies readonly VehicleCategory[];
+const CITY_ONLY: readonly string[] = ['MOTORCYCLE', 'TRIPORTEUR'];
+
+/** Classes to suggest, smallest first. Motorcycles and triporteurs are never suggested between cities. */
+export const suggestOrder = (service?: ServiceType | null): readonly VehicleCategory[] => (service === 'INTERCITY' ? SUGGEST_ORDER.filter((c) => !CITY_ONLY.includes(c)) : SUGGEST_ORDER);
+
+export function suggestVehicle(totalWeightKg: number, service?: ServiceType | null): VehicleCategory | undefined {
+  return totalWeightKg > 0 ? suggestOrder(service).find((c) => VEHICLE_CATEGORY_TYPICAL_MAX_KG[c] >= totalWeightKg) : undefined;
+}
 
 const pct = (v: number, p: number) => Math.round((v * (100 + p)) / 100);
 const round10Mad = (c: number) => Math.max(1000, Math.round(c / 1000) * 1000);
@@ -276,7 +289,7 @@ export function estimatePrice(
   const suggested = !category;
   if (!category) {
     // Smallest class that can carry the weight and that the admin has priced.
-    const fitting = cold ? ['REFRIGERATED_TRUCK'] : SUGGEST_ORDER;
+    const fitting = cold ? ['REFRIGERATED_TRUCK'] : suggestOrder(input.serviceType);
     const candidates = fitting.filter((c) => (typicalMaxKg[c] ?? 0) >= input.totalWeightKg);
     if (!candidates.length) return { available: false, reason: 'no_vehicle_class' };
     category = candidates.find((c) => config.categories[c]) ?? null;
@@ -335,4 +348,66 @@ export function estimatePrice(
     factors,
     isEstimate: true,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Services and routes
+// ---------------------------------------------------------------------------
+
+export interface ZonedCity {
+  slug: string;
+  zone: string;
+}
+
+/** One zone = local (Agadir → Inezgane), two zones = intercity. A local request asked for by motorcycle is a delivery. */
+export function serviceTypeOf(pickup: { zone: string } | null | undefined, dropoff: { zone: string } | null | undefined, preferredVehicleCategory?: string | null): ServiceType | null {
+  if (!pickup || !dropoff) return null;
+  if (pickup.zone !== dropoff.zone) return 'INTERCITY';
+  return preferredVehicleCategory === 'MOTORCYCLE' ? 'MOTO_DELIVERY' : 'LOCAL_TRANSPORT';
+}
+
+/** Usual roads linking the launch cities, as ordered city slugs. They read in both directions. */
+export const ROUTE_PRESETS = [
+  { key: 'main', cities: ['agadir', 'marrakech', 'settat', 'berrechid', 'casablanca', 'mohammedia', 'temara', 'rabat', 'sale', 'kenitra', 'larache', 'tanger'] },
+  { key: 'coast', cities: ['agadir', 'essaouira', 'safi', 'el-jadida', 'casablanca'] },
+] as const;
+export type RouteKey = (typeof ROUTE_PRESETS)[number]['key'];
+
+/** Known roads between two cities: the cities passed through, in travel order. Suburbs use their zone's main city. */
+export function routeOptions(from: ZonedCity, to: ZonedCity): { key: RouteKey; via: string[] }[] {
+  if (from.zone === to.zone) return [];
+  return ROUTE_PRESETS.flatMap(({ key, cities }) => {
+    const list = cities as readonly string[];
+    const at = (c: ZonedCity) => (list.includes(c.slug) ? list.indexOf(c.slug) : list.indexOf(c.zone));
+    const a = at(from);
+    const b = at(to);
+    if (a < 0 || b < 0 || a === b) return [];
+    const via = a < b ? list.slice(a + 1, b) : list.slice(b + 1, a).reverse();
+    return via.length ? [{ key, via }] : [];
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Vehicle documents
+// ---------------------------------------------------------------------------
+
+/**
+ * required: ALO CAMIO will not verify the vehicle without it. recommended: asked for, not blocking.
+ * to_confirm: may be required by law for this vehicle; not confirmed by a lawyer yet, so never enforced nor stated as a duty.
+ */
+export type DocumentNeed = 'required' | 'recommended' | 'to_confirm';
+
+export function vehicleDocumentPlan(v: { category: string; grossWeightKg?: number | null; trailerPlate?: string | null; refrigerated?: boolean }): { type: VehicleDocumentType; need: DocumentNeed }[] {
+  const plan: { type: VehicleDocumentType; need: DocumentNeed }[] = [
+    { type: 'CARTE_GRISE', need: 'required' },
+    { type: 'INSURANCE', need: 'recommended' },
+  ];
+  if (v.category !== 'MOTORCYCLE') plan.push({ type: 'TECHNICAL_INSPECTION', need: 'recommended' });
+  if (v.trailerPlate || v.category === 'SEMI_TRAILER') {
+    plan.push({ type: 'TRAILER_CARTE_GRISE', need: 'required' }, { type: 'TRAILER_INSURANCE', need: 'recommended' }, { type: 'TRAILER_TECHNICAL_INSPECTION', need: 'recommended' });
+  }
+  const heavy = ['TRUCK', 'HEAVY_TRUCK', 'SEMI_TRAILER', 'SPECIALIZED_TRUCK', 'REFRIGERATED_TRUCK'].includes(v.category);
+  if (v.grossWeightKg != null ? v.grossWeightKg > 3500 : heavy) plan.push({ type: 'TRANSPORT_AUTHORIZATION', need: 'to_confirm' });
+  if (v.refrigerated) plan.push({ type: 'SANITARY_APPROVAL', need: 'to_confirm' });
+  return plan;
 }

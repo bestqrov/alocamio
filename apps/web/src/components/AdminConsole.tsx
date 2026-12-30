@@ -2,21 +2,21 @@
 
 import Link from 'next/link';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { REQUEST_STATUSES } from '@alocamio/shared/constants';
+import { REQUEST_STATUSES, SERVICE_TYPES } from '@alocamio/shared/constants';
 import { formatMad } from '@alocamio/shared/rules';
 import type { MeResponse } from '@alocamio/shared';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { ApiError, api } from '@/lib/api';
-import type { AdminBookingRow, AdminDisputeRow, AdminStats, Page } from '@/lib/types';
+import type { AdminBookingRow, AdminDisputeRow, AdminStats, Page, ServiceZone } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { cityLabel } from './RequestsList';
 import { DisputeCard } from './BookingActions';
 import { Icon, type IconName } from './Icon';
 
-type Tab = 'overview' | 'verifications' | 'disputes' | 'bookings' | 'pricing' | 'users' | 'audit';
-const TABS: Tab[] = ['overview', 'verifications', 'disputes', 'bookings', 'pricing', 'users', 'audit'];
+type Tab = 'overview' | 'verifications' | 'disputes' | 'bookings' | 'pricing' | 'services' | 'users' | 'audit';
+const TABS: Tab[] = ['overview', 'verifications', 'disputes', 'bookings', 'pricing', 'services', 'users', 'audit'];
 const dateTime = (iso: string, locale: Locale) => new Date(iso).toLocaleString(locale === 'ar' ? 'ar-MA' : 'fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 const num = (n: number, locale: Locale) => n.toLocaleString(locale === 'ar' ? 'ar-MA' : 'fr-FR');
 
@@ -117,6 +117,7 @@ export function AdminConsole({ locale, t }: { locale: Locale; t: Dictionary }) {
         {tab === 'disputes' && <Disputes {...props} />}
         {tab === 'bookings' && <Bookings {...props} />}
         {tab === 'pricing' && <Pricing {...props} />}
+        {tab === 'services' && <Services {...props} />}
         {tab === 'users' && <Users {...props} />}
         {tab === 'audit' && <Audit {...props} />}
       </section>
@@ -377,6 +378,8 @@ interface VehicleRow {
   plateNumber: string;
   category: keyof Dictionary['categories'];
   maxWeightKg: number;
+  grossWeightKg: number | null;
+  trailerPlate: string | null;
   status: string;
   documents: { id: string; type: string; status: string }[];
 }
@@ -491,6 +494,8 @@ function Verifications({ locale, t }: TabProps) {
                       <strong dir="ltr">{v.plateNumber}</strong>
                       <small className="muted">
                         {t.categories[v.category]} · {v.maxWeightKg} {t.requests.kg}
+                        {v.grossWeightKg && ` · ${t.vehicleMore.gross}: ${v.grossWeightKg}`}
+                        {v.trailerPlate && ` · ${t.vehicleMore.trailer}: ${v.trailerPlate}`}
                       </small>
                     </span>
                     <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/vehicles/${v.id}/review`, body))} />
@@ -757,6 +762,43 @@ function Pricing({ locale, t, isAdmin }: TabProps) {
         </form>
       </div>
       {view}
+    </div>
+  );
+}
+
+/* ---------- Services per city ---------- */
+
+function Services({ locale, t, isAdmin }: TabProps) {
+  const s = t.servicesAdmin;
+  const { data, error, reload } = useLoad<ServiceZone[]>(isAdmin ? '/admin/services' : null, locale);
+  const { run, busy, view } = useAction(t, reload);
+  if (!isAdmin) return <p className="empty">{t.admin.forbidden}</p>;
+  if (error) return <p className="error">{errorMessage(t, error)}</p>;
+  return (
+    <div className="admin-stack">
+      <p className="admin-info">{s.intro}</p>
+      {view}
+      <section className="panel">
+        <ul className="rows">
+          {data?.map((z) => (
+            <li key={z.zone} className="rows-group">
+              <strong>{z.cities.map((c) => cityLabel(c, locale)).join(locale === 'ar' ? '، ' : ', ')}</strong>
+              {SERVICE_TYPES.map((service) => {
+                const open = z.services.includes(service);
+                return (
+                  <label key={service} className="rows-line sub">
+                    <small>{t.services.names[service]}</small>
+                    <span className="row-actions">
+                      <Pill tone={open ? 'good' : 'neutral'}>{open ? s.open : s.closed}</Pill>
+                      <input type="checkbox" checked={open} disabled={busy} onChange={() => void run(() => api.put('/admin/services', { zone: z.zone, service, enabled: !open }))} />
+                    </span>
+                  </label>
+                );
+              })}
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

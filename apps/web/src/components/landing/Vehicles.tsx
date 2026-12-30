@@ -30,6 +30,16 @@ const TruckCab = ({ x }: { x: number }) => (
 );
 
 const DRAWINGS: Record<VehicleCategory, ReactNode> = {
+  MOTORCYCLE: (
+    <>
+      <rect x={34} y={22} width={28} height={22} rx={3} fill={BOX} stroke={BOX_EDGE} />
+      <path d="M46 62L62 46h26l12 16" fill="none" stroke="#59636e" strokeWidth={4} strokeLinejoin="round" />
+      <path d="M52 46h22l6-6h14l4 8-8 6H60z" fill={CAB} />
+      <path d="M94 30l14 32M88 30h9" fill="none" stroke="#59636e" strokeWidth={3} strokeLinecap="round" />
+      <Wheel cx={46} r={10} />
+      <Wheel cx={108} r={10} />
+    </>
+  ),
   TRIPORTEUR: (
     <>
       <rect x={20} y={28} width={62} height={30} rx={3} fill={BOX} stroke={BOX_EDGE} />
@@ -85,6 +95,31 @@ const DRAWINGS: Record<VehicleCategory, ReactNode> = {
       <Wheel cx={26} />
       <Wheel cx={47} />
       <Wheel cx={134} />
+    </>
+  ),
+  HEAVY_TRUCK: (
+    <>
+      <path d="M4 20h108l-6 34H10z" fill={CAB} />
+      <path d="M22 22l3 30M42 22l2 30M62 22v30M82 22l-2 30" stroke="#c4520f" strokeWidth={2} />
+      <rect x={6} y={54} width={108} height={5} fill="#59636e" />
+      <TruckCab x={112} />
+      <Wheel cx={22} />
+      <Wheel cx={43} />
+      <Wheel cx={64} />
+      <Wheel cx={134} />
+    </>
+  ),
+  SEMI_TRAILER: (
+    <>
+      <rect x={2} y={10} width={106} height={42} rx={2} fill={BOX} stroke={BOX_EDGE} />
+      <path d="M2 40h106v6H2z" fill={CAB} />
+      <rect x={6} y={52} width={112} height={5} fill="#59636e" />
+      <TruckCab x={113} />
+      <Wheel cx={14} r={8} />
+      <Wheel cx={32} r={8} />
+      <Wheel cx={50} r={8} />
+      <Wheel cx={106} r={8} />
+      <Wheel cx={138} r={8} />
     </>
   ),
   SPECIALIZED_TRUCK: (

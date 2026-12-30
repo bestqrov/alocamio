@@ -112,6 +112,69 @@ describe('Phase 5 — pricing & matching (integration)', () => {
   });
 
   describe('return matching (spec test 5)', () => {
+    const matchIds = (body: { items: { request: { id: string } }[] }) => body.items.map((x) => x.request.id);
+
+    it('follows the cities on the route: an Agadir to Casablanca truck sees a load from Marrakech, both ways', async () => {
+      const carrier = await verifiedCarrier();
+      const base = { vehicleId: carrier.vehicleId, departureDate: inDays(5), flexibleDays: 1, capacityKg: 800 };
+      const north = await carrier.c.post('/api/v1/trips', { ...base, originCityId: city.agadir, destinationCityId: city.casablanca }).expect(201);
+      expect(north.body.via.map((c: { slug: string }) => c.slug)).toEqual(['marrakech', 'settat', 'berrechid']);
+      const south = await carrier.c.post('/api/v1/trips', { ...base, originCityId: city.casablanca, destinationCityId: city.inezgane, isReturn: true }).expect(201);
+      const direct = await carrier.c.post('/api/v1/trips', { ...base, originCityId: city.agadir, destinationCityId: city.casablanca, viaCityIds: [] }).expect(201);
+      const coast = await carrier.c
+        .post('/api/v1/trips', { ...base, originCityId: city.agadir, destinationCityId: city.casablanca, viaCityIds: [city.essaouira, city.safi, city['el-jadida']] })
+        .expect(201);
+
+      const toCasa = await request('marrakech', 'casablanca');
+      const toAgadir = await request('marrakech', 'agadir');
+      const fromSafi = await request('safi', 'casablanca');
+      const of = async (id: string) => matchIds((await carrier.c.get(`/api/v1/trips/${id}/matches`).expect(200)).body);
+
+      const n = await of(north.body.id);
+      expect(n).toContain(toCasa.requestId);
+      expect(n).not.toContain(toAgadir.requestId);
+      expect(n).not.toContain(fromSafi.requestId);
+      const so = await of(south.body.id);
+      expect(so).toContain(toAgadir.requestId);
+      expect(so).not.toContain(toCasa.requestId);
+      expect(await of(direct.body.id)).not.toContain(toCasa.requestId);
+      expect(await of(coast.body.id)).toContain(fromSafi.requestId);
+
+      // The customer in Marrakech sees the truck passing by.
+      const seen = await toCasa.c.get(`/api/v1/requests/${toCasa.requestId}/matches`).expect(200);
+      expect(seen.body.items.map((x: { tripId: string }) => x.tripId)).toContain(north.body.id);
+
+      // The route can be changed; a city cannot appear twice.
+      const url = `/api/v1/trips/${direct.body.id}`;
+      expect((await carrier.c.patch(url, { viaCityIds: [city.casablanca] }).expect(400)).body.message).toBe('route_city_repeated');
+      expect((await carrier.c.patch(url, { viaCityIds: [999999] }).expect(400)).body.message).toBe('unknown_city');
+      expect((await carrier.c.patch(url, { viaCityIds: [city.marrakech] }).expect(200)).body.via).toHaveLength(1);
+      expect(await of(direct.body.id)).toContain(toCasa.requestId);
+    });
+
+    it('suggests the way back after an intercity booking, once', async () => {
+      const carrier = await verifiedCarrier();
+      const book = async (from: string, to: string) => {
+        const r = await request(from, to);
+        const offer = await carrier.c.post(`/api/v1/requests/${r.requestId}/offers`, { vehicleId: carrier.vehicleId, priceCentimes: 90000 }).expect(201);
+        await r.c.post(`/api/v1/offers/${offer.body.id}/accept`, await acceptance(app, offer.body.id)).expect(200);
+        return { ...r, bookingId: (await prisma.booking.findUniqueOrThrow({ where: { requestId: r.requestId } })).id };
+      };
+      const b = await book('casablanca', 'agadir');
+      const url = `/api/v1/trips/return-suggestion/${b.bookingId}`;
+      const { suggestion } = (await carrier.c.get(url).expect(200)).body;
+      expect(suggestion).toMatchObject({ vehicleId: carrier.vehicleId, origin: { slug: 'agadir' }, destination: { slug: 'casablanca' }, departureDate: inDays(6), capacityKg: 1500 });
+      await b.c.get(url).expect(404); // the customer has no use for it
+
+      await carrier.c
+        .post('/api/v1/trips', { vehicleId: suggestion.vehicleId, originCityId: suggestion.origin.id, destinationCityId: suggestion.destination.id, departureDate: suggestion.departureDate, capacityKg: suggestion.capacityKg, isReturn: true })
+        .expect(201);
+      expect((await carrier.c.get(url).expect(200)).body).toEqual({ suggestion: null });
+
+      const local = await book('agadir', 'inezgane');
+      expect((await carrier.c.get(`/api/v1/trips/return-suggestion/${local.bookingId}`).expect(200)).body).toEqual({ suggestion: null });
+    });
+
     it('matches a return trip with requests on its way, in its direction, within capacity and dates — with reasons', async () => {
       const carrier = await verifiedCarrier();
       const trip = await carrier.c

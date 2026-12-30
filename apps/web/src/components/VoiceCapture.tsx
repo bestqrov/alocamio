@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { CARGO_CATEGORIES, VEHICLE_CATEGORIES } from '@alocamio/shared/constants';
+import { CARGO_CATEGORIES, COLD_CARGO_CATEGORIES, VEHICLE_CATEGORIES } from '@alocamio/shared/constants';
 import { moroccoToday } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
@@ -178,7 +178,7 @@ export function VoiceCapture({ locale, t, purpose, onDone }: { locale: Locale; t
           preferredVehicleCategory: String(f.get('vehicleCategory') || '') || null,
           items:
             weightKg && category
-              ? [{ category, description: String(f.get('description') || t.cargoCategories[category as keyof Dictionary['cargoCategories']]), quantity: 1, quantityUnit: 'OTHER', weightKg }]
+              ? [{ category, description: String(f.get('description') || t.cargoCategories[category as keyof Dictionary['cargoCategories']]), quantity: 1, quantityUnit: 'OTHER', weightKg, requiresRefrigeration: (COLD_CARGO_CATEGORIES as readonly string[]).includes(category) }]
               : [],
         };
         const r = await api.post<{ id: string }>(`/voice/notes/${note.id}/confirm-request`, { confirmed: true, draft });

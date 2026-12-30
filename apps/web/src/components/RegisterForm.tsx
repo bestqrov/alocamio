@@ -10,7 +10,7 @@ import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
 import { errorMessage } from './errors';
 
-export function RegisterForm({ locale, t }: { locale: Locale; t: Dictionary }) {
+export function RegisterForm({ locale, t, asCarrier = false }: { locale: Locale; t: Dictionary; asCarrier?: boolean }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,11 +44,11 @@ export function RegisterForm({ locale, t }: { locale: Locale; t: Dictionary }) {
       <fieldset className="choices">
         <legend>{t.form.role}</legend>
         <label className="choice">
-          <input type="radio" name="role" value="CUSTOMER" defaultChecked />
+          <input type="radio" name="role" value="CUSTOMER" defaultChecked={!asCarrier} />
           {t.form.roleCustomer}
         </label>
         <label className="choice">
-          <input type="radio" name="role" value="CARRIER" />
+          <input type="radio" name="role" value="CARRIER" defaultChecked={asCarrier} />
           {t.form.roleCarrier}
         </label>
       </fieldset>

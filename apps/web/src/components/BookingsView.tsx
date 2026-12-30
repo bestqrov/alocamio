@@ -10,6 +10,7 @@ import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { ItemsTable } from './RequestDetail';
 import { cityLabel } from './RequestsList';
+import { ReturnSuggestionCard } from './ReturnTrip';
 import { BookingActions, DisputeCard, ReviewPanel, Timeline } from './BookingActions';
 
 export function BookingsList({ locale, t }: { locale: Locale; t: Dictionary }) {
@@ -106,6 +107,7 @@ export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary
         </p>
       </section>
       {data.as !== 'staff' && <BookingActions locale={locale} t={t} b={data} onChange={() => void reload()} />}
+      {data.as === 'carrier' && <ReturnSuggestionCard locale={locale} t={t} bookingId={data.id} />}
       {data.disputes.map((d) => (
         <DisputeCard key={d.id} locale={locale} t={t} id={d.id} canAdd={data.as !== 'staff'} />
       ))}

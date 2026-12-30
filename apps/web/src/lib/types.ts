@@ -1,7 +1,7 @@
 import type { DisputeReason } from '@alocamio/shared/constants';
 import type { CargoCategory, LoadingResponsibility, QuantityUnit, RequestStatus, VehicleCategory as VC } from '@alocamio/shared/constants';
 import type { FitNote, PublishProblem } from '@alocamio/shared/rules';
-import type { CompanyMemberRole, VehicleCategory, VehicleDocumentType, VerificationStatus } from '@alocamio/shared/constants';
+import type { CompanyMemberRole, ServiceType, VehicleBodyType, VehicleCategory, VehicleDocumentType, VerificationStatus } from '@alocamio/shared/constants';
 
 export type VehicleStatus = 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED' | 'INACTIVE';
 
@@ -23,6 +23,9 @@ export interface Vehicle {
   model: string | null;
   year: number | null;
   maxWeightKg: number;
+  grossWeightKg: number | null;
+  bodyType: VehicleBodyType | null;
+  trailerPlate: string | null;
   cargoLengthCm: number | null;
   cargoWidthCm: number | null;
   cargoHeightCm: number | null;
@@ -87,6 +90,12 @@ export interface City {
   nameFr: string;
 }
 
+/** A city as listed for selection, with the services open from it. */
+export interface CityOption extends City {
+  zone: string;
+  services: ServiceType[];
+}
+
 export interface RequestItem {
   position: number;
   category: CargoCategory;
@@ -128,6 +137,7 @@ export interface Fit {
 interface RequestCommon {
   id: string;
   status: RequestStatus;
+  serviceType: ServiceType | null;
   pickupCity: City | null;
   dropoffCity: City | null;
   pickupDate: string | null;
@@ -198,6 +208,8 @@ export interface Trip {
   status: 'OPEN' | 'CANCELLED' | 'COMPLETED';
   origin: City;
   destination: City;
+  /** Cities passed through, in order. */
+  via: City[];
   departureDate: string;
   flexibleDays: number;
   departureTimeFrom: string | null;
@@ -210,6 +222,21 @@ export interface Trip {
   notes: string | null;
   cancelReason: string | null;
   vehicle: { id: string; category: VC; plateNumber: string; maxWeightKg: number; refrigerated: boolean };
+}
+
+export interface ReturnSuggestion {
+  vehicleId: string;
+  origin: City;
+  destination: City;
+  earliestDate: string;
+  departureDate: string;
+  capacityKg: number;
+}
+
+export interface ServiceZone {
+  zone: string;
+  cities: City[];
+  services: ServiceType[];
 }
 
 export type OfferStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED' | 'CLOSED';

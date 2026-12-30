@@ -4,12 +4,15 @@ export const PASSWORD_MAX = 128;
 
 /** Vehicle classes from the product spec (§1.2), smallest to largest. */
 export const VEHICLE_CATEGORIES = [
+  'MOTORCYCLE',
   'TRIPORTEUR',
   'SMALL_UTILITY',
   'PICKUP',
   'CAMIONNETTE',
   'FOURGON',
   'TRUCK',
+  'HEAVY_TRUCK',
+  'SEMI_TRAILER',
   'SPECIALIZED_TRUCK',
   'REFRIGERATED_TRUCK',
 ] as const;
@@ -20,9 +23,23 @@ export const VEHICLE_DOCUMENT_TYPES = [
   'INSURANCE',
   'TECHNICAL_INSPECTION',
   'TRANSPORT_AUTHORIZATION',
+  'TRAILER_CARTE_GRISE',
+  'TRAILER_INSURANCE',
+  'TRAILER_TECHNICAL_INSPECTION',
+  'SANITARY_APPROVAL',
   'OTHER',
 ] as const;
 export type VehicleDocumentType = (typeof VEHICLE_DOCUMENT_TYPES)[number];
+
+export const VEHICLE_BODY_TYPES = ['BOX', 'CURTAINSIDER', 'FLATBED', 'TIPPER', 'TANKER', 'LIVESTOCK', 'CONTAINER', 'OTHER'] as const;
+export type VehicleBodyType = (typeof VEHICLE_BODY_TYPES)[number];
+
+/** Classes that may pull a trailer; a semi-trailer truck always has one. */
+export const TRAILER_CATEGORIES = ['TRUCK', 'HEAVY_TRUCK', 'SEMI_TRAILER', 'SPECIALIZED_TRUCK', 'REFRIGERATED_TRUCK'] as const satisfies readonly VehicleCategory[];
+
+/** What a request is, derived from its route and vehicle. The kind of cargo is a separate field. */
+export const SERVICE_TYPES = ['MOTO_DELIVERY', 'LOCAL_TRANSPORT', 'INTERCITY'] as const;
+export type ServiceType = (typeof SERVICE_TYPES)[number];
 
 export const VERIFICATION_STATUSES = ['PENDING', 'VERIFIED', 'REJECTED'] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
@@ -36,6 +53,8 @@ export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 /** Physical limits used to reject impossible values; not a legal limit per vehicle class. */
 export const VEHICLE_MAX_WEIGHT_KG = 60_000;
+/** Road-train gross weight ceiling used only to reject typing mistakes. */
+export const VEHICLE_MAX_GROSS_KG = 100_000;
 export const VEHICLE_MAX_DIMENSION_CM = 2_000;
 
 /**
@@ -57,6 +76,7 @@ export const CARGO_CATEGORIES = [
   'FOOD_DRY',
   'FRESH_PRODUCE',
   'FROZEN',
+  'FISH_SEAFOOD',
   'AGRICULTURAL',
   'PARCELS',
   'TEXTILES',
@@ -64,6 +84,9 @@ export const CARGO_CATEGORIES = [
   'OTHER',
 ] as const;
 export type CargoCategory = (typeof CARGO_CATEGORIES)[number];
+
+/** Cargo that is normally carried cold: the form ticks refrigeration by itself; the customer can still change it. */
+export const COLD_CARGO_CATEGORIES = ['FROZEN', 'FISH_SEAFOOD'] as const satisfies readonly CargoCategory[];
 
 export const QUANTITY_UNITS = ['PIECE', 'BOX', 'PALLET', 'BAG', 'CRATE', 'OTHER'] as const;
 export type QuantityUnit = (typeof QUANTITY_UNITS)[number];
@@ -95,12 +118,15 @@ export const OPEN_REQUEST_STATUSES = ['PUBLISHED', 'OFFERS_RECEIVED', 'NEGOTIATI
  * Real limits come from each carrier's registered vehicle.
  */
 export const VEHICLE_CATEGORY_TYPICAL_MAX_KG: Record<VehicleCategory, number> = {
+  MOTORCYCLE: 50,
   TRIPORTEUR: 500,
   SMALL_UTILITY: 800,
   PICKUP: 1_000,
   FOURGON: 1_500,
   CAMIONNETTE: 3_500,
   TRUCK: 20_000,
+  HEAVY_TRUCK: 25_000,
+  SEMI_TRAILER: 30_000,
   SPECIALIZED_TRUCK: 30_000,
   REFRIGERATED_TRUCK: 20_000,
 };
@@ -119,6 +145,9 @@ export const MOROCCO_BOUNDS = { minLat: 20.7, maxLat: 36.0, minLng: -17.2, maxLn
 // ---------------------------------------------------------------------------
 // Phase 4 — trips, offers, bookings
 // ---------------------------------------------------------------------------
+
+/** Cities a trip can pass through between its origin and its destination. */
+export const MAX_TRIP_STOPS = 12;
 
 export const TRIP_STATUSES = ['OPEN', 'CANCELLED', 'COMPLETED'] as const;
 export type TripStatus = (typeof TRIP_STATUSES)[number];

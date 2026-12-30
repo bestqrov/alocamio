@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cargoFit, redactContacts, type FitVehicle } from './rules';
+import { routeOptions, serviceTypeOf, suggestVehicle, vehicleDocumentPlan, cargoFit, redactContacts, type FitVehicle } from './rules';
 
 const van: FitVehicle = { status: 'VERIFIED', category: 'FOURGON', maxWeightKg: 1500, cargoLengthCm: 300, cargoWidthCm: 170, cargoHeightCm: 170, refrigerated: false };
 const fridge: FitVehicle = { ...van, category: 'REFRIGERATED_TRUCK', maxWeightKg: 5000, refrigerated: true, minTempC: -20, maxTempC: 8 };
@@ -100,4 +100,43 @@ test('the total volume counts every piece, not one', () => {
 test('hides phone numbers typed with Arabic digits', () => {
   assert.equal(redactContacts('عيط ليا ٠٦١٢٣٤٥٦٧٨'), 'عيط ليا •••');
   assert.equal(redactContacts('٣ كراتن'), '٣ كراتن');
+});
+
+test('a zone decides what is local; a motorcycle makes it a delivery', () => {
+  const agadir = { slug: 'agadir', zone: 'agadir' };
+  const inezgane = { slug: 'inezgane', zone: 'agadir' };
+  const casa = { slug: 'casablanca', zone: 'casablanca' };
+  assert.equal(serviceTypeOf(agadir, inezgane), 'LOCAL_TRANSPORT');
+  assert.equal(serviceTypeOf(agadir, inezgane, 'MOTORCYCLE'), 'MOTO_DELIVERY');
+  assert.equal(serviceTypeOf(agadir, casa, 'MOTORCYCLE'), 'INTERCITY');
+  assert.equal(serviceTypeOf(agadir, null), null);
+});
+
+test('every launch pair has a known road, readable in both directions', () => {
+  const at = (slug: string, zone = slug) => ({ slug, zone });
+  const via = (a: string, b: string) => routeOptions(at(a), at(b))[0]?.via;
+  assert.deepEqual(via('agadir', 'casablanca'), ['marrakech', 'settat', 'berrechid']);
+  assert.deepEqual(via('casablanca', 'agadir'), ['berrechid', 'settat', 'marrakech']);
+  assert.ok(via('tanger', 'agadir')!.includes('casablanca') && via('tanger', 'agadir')!.includes('marrakech'));
+  assert.ok(via('marrakech', 'tanger')!.includes('casablanca'));
+  assert.deepEqual(routeOptions(at('inezgane', 'agadir'), at('marrakech')), []); // neighbours on the road: nothing in between
+  assert.deepEqual(routeOptions(at('dcheira', 'agadir'), at('casablanca')).map((r) => r.key), ['main', 'coast']);
+  assert.deepEqual(routeOptions(at('oujda'), at('fes')), []);
+});
+
+test('suggested vehicles: no motorcycle between cities', () => {
+  assert.equal(suggestVehicle(20, 'LOCAL_TRANSPORT'), 'MOTORCYCLE');
+  assert.equal(suggestVehicle(20, 'INTERCITY'), 'SMALL_UTILITY');
+  assert.equal(suggestVehicle(28_000, 'INTERCITY'), 'SEMI_TRAILER');
+  assert.equal(suggestVehicle(0), undefined);
+});
+
+test('documents follow the vehicle; legal ones are never marked as required', () => {
+  const needs = (v: Parameters<typeof vehicleDocumentPlan>[0]) => Object.fromEntries(vehicleDocumentPlan(v).map((d) => [d.type, d.need]));
+  assert.deepEqual(needs({ category: 'MOTORCYCLE' }), { CARTE_GRISE: 'required', INSURANCE: 'recommended' });
+  const semi = needs({ category: 'SEMI_TRAILER', grossWeightKg: 40_000, trailerPlate: 'R-1234', refrigerated: true });
+  assert.equal(semi.TRAILER_CARTE_GRISE, 'required');
+  assert.equal(semi.TRANSPORT_AUTHORIZATION, 'to_confirm');
+  assert.equal(semi.SANITARY_APPROVAL, 'to_confirm');
+  assert.equal(needs({ category: 'FOURGON', grossWeightKg: 3500 }).TRANSPORT_AUTHORIZATION, undefined);
 });

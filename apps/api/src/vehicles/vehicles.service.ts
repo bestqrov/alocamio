@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
-import { VEHICLE_VERIFIED_FIELDS, type Pagination, type ReviewDecision, type createVehicleSchema, type updateVehicleSchema } from '@alocamio/shared';
+import { VEHICLE_VERIFIED_FIELDS, vehicleDocumentPlan, vehicleRuleProblems, type Pagination, type ReviewDecision, type createVehicleSchema, type updateVehicleSchema } from '@alocamio/shared';
 import { Prisma, type Vehicle, type VehicleStatus } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
@@ -81,6 +81,9 @@ export class VehiclesService {
       throw new BadRequestException('refrigerated_category_requires_refrigeration');
     }
 
+    const [problem] = vehicleRuleProblems(merged);
+    if (problem) throw new BadRequestException(problem.message);
+
     const changed = (Object.keys(data) as (keyof UpdateData)[]).filter(
       (k) => data[k] !== undefined && (data[k] ?? null) !== ((current as Record<string, unknown>)[k] ?? null),
     );
@@ -150,15 +153,16 @@ export class VehiclesService {
     return { items, page: p.page, pageSize: p.pageSize, total };
   }
 
-  /** A vehicle can only be verified once its carte grise has been approved. */
+  /** A vehicle can only be verified once its carte grise (and its trailer's, if it has one) has been approved. */
   async review(adminId: string, ip: string | null, id: string, decision: ReviewDecision): Promise<Vehicle> {
     return this.prisma.$transaction(async (tx) => {
       const vehicle = await tx.vehicle.findUnique({ where: { id } });
       if (!vehicle) throw new NotFoundException('vehicle_not_found');
       if (vehicle.status === 'INACTIVE') throw new ConflictException('vehicle_inactive');
       if (decision.decision === 'approve') {
-        const carteGrise = await tx.vehicleDocument.count({ where: { vehicleId: id, type: 'CARTE_GRISE', status: 'APPROVED' } });
-        if (carteGrise === 0) throw new ConflictException('carte_grise_required');
+        const approved = new Set((await tx.vehicleDocument.findMany({ where: { vehicleId: id, status: 'APPROVED' }, select: { type: true } })).map((d) => d.type));
+        const missing = vehicleDocumentPlan(vehicle).find((d) => d.need === 'required' && !approved.has(d.type));
+        if (missing) throw new ConflictException(missing.type === 'CARTE_GRISE' ? 'carte_grise_required' : 'trailer_carte_grise_required');
       }
       const updated = await tx.vehicle.update({
         where: { id },

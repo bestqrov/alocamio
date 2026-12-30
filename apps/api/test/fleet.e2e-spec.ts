@@ -144,6 +144,33 @@ describe('Phase 2 — profiles, companies, vehicles, documents (integration)', (
       expect(capacity.body.status).toBe('PENDING_VERIFICATION');
     });
 
+    it('a truck with a trailer needs both plates and both cartes grises', async () => {
+      const { c } = await carrier();
+      const semi = { category: 'SEMI_TRAILER', maxWeightKg: 25000 };
+      expect((await addVehicle(c, semi)).status).toBe(400); // no trailer plate
+      expect((await addVehicle(c, { ...semi, trailerPlate: plate(), grossWeightKg: 20000 })).status).toBe(400); // gross below payload
+      expect((await addVehicle(c, { category: 'MOTORCYCLE', maxWeightKg: 40, trailerPlate: plate() })).status).toBe(400);
+      expect((await addVehicle(c, { category: 'MOTORCYCLE', maxWeightKg: 40 })).status).toBe(201);
+      const res = await addVehicle(c, { ...semi, trailerPlate: plate(), grossWeightKg: 40000, bodyType: 'CURTAINSIDER' });
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ category: 'SEMI_TRAILER', grossWeightKg: 40000, bodyType: 'CURTAINSIDER' });
+      const id = res.body.id;
+      // The merged result is checked, not only the change.
+      expect((await c.patch(`/api/v1/vehicles/${id}`, { trailerPlate: null }).expect(400)).body.message).toBe('trailer_plate_required');
+      expect((await c.patch(`/api/v1/vehicles/${id}`, { category: 'PICKUP' }).expect(400)).body.message).toBe('trailer_not_allowed');
+
+      const admin = await signInAdmin(app);
+      const approve = () => admin.c.post(`/api/v1/admin/vehicles/${id}/review`, { decision: 'approve' });
+      for (const [type, missing] of [['CARTE_GRISE', 'carte_grise_required'], ['TRAILER_CARTE_GRISE', 'trailer_carte_grise_required']] as const) {
+        expect((await approve().expect(409)).body.message).toBe(missing);
+        const doc = (await uploadPdf(c, id, type)).body;
+        await admin.c.post(`/api/v1/admin/documents/${doc.id}/review`, { decision: 'approve' }).expect(200);
+      }
+      await approve().expect(200);
+      // Another trailer means another check.
+      expect((await c.patch(`/api/v1/vehicles/${id}`, { trailerPlate: plate() }).expect(200)).body.status).toBe('PENDING_VERIFICATION');
+    });
+
     it('deactivated vehicles are kept but cannot be edited', async () => {
       const { c } = await carrier();
       const v = (await addVehicle(c)).body;

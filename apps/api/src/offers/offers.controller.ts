@@ -56,6 +56,12 @@ export class TripsController {
   cancel(@Param('id', uuid) id: string, @Body(pipe(reasonSchema)) body: z.output<typeof reasonSchema>, @CurrentUser() me: AuthUser, @Req() req: Request) {
     return this.trips.cancel(me, ip(req), id, body.reason);
   }
+
+  /** The way back after an intercity booking, for the carrier to announce or ignore. */
+  @Get('return-suggestion/:bookingId')
+  returnSuggestion(@Param('bookingId', uuid) bookingId: string, @CurrentUser() me: AuthUser) {
+    return this.trips.returnSuggestion(me, bookingId);
+  }
 }
 
 @ApiTags('offers')

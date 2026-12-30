@@ -6,7 +6,7 @@ import { ENV, Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { FULL_INCLUDE, RequestsService, type FullRequest } from '../requests/requests.service';
 import { PartiesService } from '../offers/parties.service';
-import { isoDate, tripView } from '../offers/trips.service';
+import { TRIP_INCLUDE, isoDate, tripView } from '../offers/trips.service';
 
 interface PairRow {
   trip_id: string;
@@ -29,7 +29,8 @@ const OPEN_STATUSES = Prisma.sql`('PUBLISHED','OFFERS_RECEIVED','NEGOTIATING')`;
 
 /**
  * Deterministic return/trip matching (spec §8). A request matches a trip when its pickup and drop-off both lie
- * within the corridor around the trip's straight route, in the travel direction, dates overlap, the remaining
+ * within the corridor around the trip's route, in the travel direction. The route joins the trip's
+ * cities in order (origin, cities passed through, destination); without any in between it is a straight line. Also, dates overlap, the remaining
  * capacity, accepted cargo and the vehicle all fit. Every match carries its reasons. A match is not a promise.
  */
 @Injectable()
@@ -47,8 +48,13 @@ export class MatchingService {
     return this.prisma.$queryRaw<PairRow[]>`
       WITH t AS (
         SELECT tr.id,
-               gis.ST_MakeLine(gis.ST_SetSRID(gis.ST_MakePoint(o.lng, o.lat), 4326), gis.ST_SetSRID(gis.ST_MakePoint(d.lng, d.lat), 4326)) AS line
-        FROM trips tr JOIN cities o ON o.id = tr.origin_city_id JOIN cities d ON d.id = tr.destination_city_id
+               (SELECT gis.ST_MakeLine(gis.ST_SetSRID(gis.ST_MakePoint(c.lng, c.lat), 4326) ORDER BY s.pos)
+                FROM (
+                  SELECT -1 AS pos, tr.origin_city_id AS city_id
+                  UNION ALL SELECT ts.position, ts.city_id FROM trip_stops ts WHERE ts.trip_id = tr.id
+                  UNION ALL SELECT 32767, tr.destination_city_id
+                ) s JOIN cities c ON c.id = s.city_id) AS line
+        FROM trips tr
         WHERE tr.status = 'OPEN'
       ), r AS (
         SELECT q.id,
@@ -92,7 +98,7 @@ export class MatchingService {
   async forTrip(user: AuthUser, tripId: string) {
     const trip = await this.prisma.trip.findFirst({
       where: { id: tripId, ...(await this.parties.scope(user)) },
-      include: { origin: true, destination: true, vehicle: true },
+      include: TRIP_INCLUDE,
     });
     if (!trip) throw new NotFoundException('trip_not_found');
     if (trip.status !== 'OPEN') throw new ConflictException('trip_not_open');

@@ -5,9 +5,11 @@ import {
   moroccoToday,
   publishProblems,
   redactContacts,
+  serviceTypeOf,
   type CargoItem as CargoItemInput,
   type Pagination,
   type RequestDraft,
+  type ServiceType,
 } from '@alocamio/shared';
 import type { CargoItem, City, MediaAsset, Prisma, RequestStatus, TransportRequest, Vehicle } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
@@ -59,8 +61,9 @@ function itemRows(items: CargoItemInput[]): Prisma.CargoItemCreateManyRequestInp
   }));
 }
 
-function requestColumns(d: RequestDraft) {
+function requestColumns(d: RequestDraft, serviceType: ServiceType | null) {
   return {
+    serviceType,
     pickupCityId: d.pickupCityId ?? null,
     pickupAddress: d.pickupAddress ?? null,
     pickupLat: d.pickupLat ?? null,
@@ -119,11 +122,49 @@ export class RequestsService {
     return this.cityCache;
   }
 
-  private async assertCities(d: RequestDraft): Promise<void> {
-    const ids = [d.pickupCityId, d.dropoffCityId].filter((v): v is number => v != null);
-    if (!ids.length) return;
-    const known = new Set((await this.cities()).map((c) => c.id));
-    if (ids.some((id) => !known.has(id))) throw new BadRequestException('unknown_city');
+  /** Which services are open in each zone. Read fresh every time: an admin's change applies at once. */
+  async openServices(): Promise<Map<string, ServiceType[]>> {
+    const open = new Map<string, ServiceType[]>();
+    for (const a of await this.prisma.serviceArea.findMany({ where: { enabled: true }, orderBy: { service: 'asc' } })) {
+      open.set(a.zone, [...(open.get(a.zone) ?? []), a.service]);
+    }
+    return open;
+  }
+
+  /** Admin view: every zone with its cities and what is open there. */
+  async serviceAreas() {
+    const [cities, open] = await Promise.all([this.cities(), this.openServices()]);
+    const zones = new Map<string, City[]>();
+    for (const c of cities) zones.set(c.zone, [...(zones.get(c.zone) ?? []), c]);
+    return [...zones].map(([zone, list]) => ({
+      zone,
+      // The zone's main city first.
+      cities: list.sort((a, b) => Number(b.slug === zone) - Number(a.slug === zone)).map(city),
+      services: open.get(zone) ?? [],
+    }));
+  }
+
+  /** Requests already published are not touched: closing a service only stops new ones. */
+  async setServiceArea(admin: AuthUser, ip: string | null, d: { zone: string; service: ServiceType; enabled: boolean }) {
+    if (!(await this.cities()).some((c) => c.zone === d.zone)) throw new BadRequestException('unknown_city');
+    await this.prisma.$transaction(async (tx) => {
+      const data = { enabled: d.enabled, updatedById: admin.id };
+      await tx.serviceArea.upsert({ where: { zone_service: { zone: d.zone, service: d.service } }, create: { zone: d.zone, service: d.service, ...data }, update: data });
+      await this.audit.log({ action: 'admin.service.changed', actorId: admin.id, entityType: 'service_area', entityId: d.zone, metadata: { service: d.service, enabled: d.enabled }, ip }, tx);
+    });
+    return this.serviceAreas();
+  }
+
+  /** Checks the cities and derives the service from the route and the chosen vehicle. */
+  private async serviceOf(d: RequestDraft): Promise<ServiceType | null> {
+    const known = new Map((await this.cities()).map((c) => [c.id, c]));
+    const at = (id: number | null | undefined) => {
+      if (id == null) return null;
+      const c = known.get(id);
+      if (!c) throw new BadRequestException('unknown_city');
+      return c;
+    };
+    return serviceTypeOf(at(d.pickupCityId), at(d.dropoffCityId), d.preferredVehicleCategory);
   }
 
   // ---------------------------------------------------------------------------
@@ -148,6 +189,7 @@ export class RequestsService {
     return {
       id: r.id,
       status: r.status,
+      serviceType: r.serviceType,
       pickupCity: city(r.pickupCity),
       pickupCityId: r.pickupCityId,
       pickupAddress: r.pickupAddress,
@@ -189,6 +231,7 @@ export class RequestsService {
     return {
       id: r.id,
       status: r.status,
+      serviceType: r.serviceType,
       pickupCity: city(r.pickupCity),
       dropoffCity: city(r.dropoffCity),
       pickupDate: fromDate(r.pickupDate),
@@ -234,10 +277,10 @@ export class RequestsService {
   /** `within` runs in the same transaction (e.g. to mark the voice note it came from as confirmed). */
   async create(user: AuthUser, ip: string | null, d: RequestDraft, within?: (tx: Prisma.TransactionClient, requestId: string) => Promise<void>) {
     this.requireCustomer(user);
-    await this.assertCities(d);
+    const serviceType = await this.serviceOf(d);
     const r = await this.prisma.$transaction(async (tx) => {
       const created = await tx.transportRequest.create({
-        data: { ...requestColumns(d), customerId: user.id, items: { createMany: { data: itemRows(d.items) } } },
+        data: { ...requestColumns(d, serviceType), customerId: user.id, items: { createMany: { data: itemRows(d.items) } } },
       });
       await tx.requestStatusEvent.create({ data: { requestId: created.id, fromStatus: null, toStatus: 'DRAFT', actorId: user.id } });
       await this.audit.log({ action: 'request.created', actorId: user.id, entityType: 'request', entityId: created.id, ip }, tx);
@@ -249,12 +292,12 @@ export class RequestsService {
 
   /** Replaces the whole draft (including its items). Only drafts are editable. */
   async update(user: AuthUser, ip: string | null, id: string, d: RequestDraft) {
-    await this.assertCities(d);
+    const serviceType = await this.serviceOf(d);
     const r = await this.prisma.$transaction(async (tx) => {
       const { status } = await this.lockOwn(tx, user, id);
       if (status !== 'DRAFT') throw new ConflictException('request_not_editable');
       await tx.cargoItem.deleteMany({ where: { requestId: id } });
-      await tx.transportRequest.update({ where: { id }, data: { ...requestColumns(d), items: { createMany: { data: itemRows(d.items) } } } });
+      await tx.transportRequest.update({ where: { id }, data: { ...requestColumns(d, serviceType), items: { createMany: { data: itemRows(d.items) } } } });
       await this.audit.log({ action: 'request.updated', actorId: user.id, entityType: 'request', entityId: id, ip }, tx);
       return this.loadFull(tx, id);
     });
@@ -268,6 +311,9 @@ export class RequestsService {
       const current = await this.loadFull(tx, id);
       const problems = publishProblems(asDraft(current), moroccoToday());
       if (problems.length) throw new UnprocessableEntityException({ message: 'request_incomplete', problems });
+
+      const area = await tx.serviceArea.findUnique({ where: { zone_service: { zone: current.pickupCity!.zone, service: current.serviceType! } } });
+      if (!area?.enabled) throw new ConflictException('service_not_available');
 
       const distanceKm = await this.distanceKm(tx, current);
       await this.state.transition(tx, {
@@ -348,6 +394,7 @@ export class RequestsService {
       items: rows.map((r) => ({
         id: r.id,
         status: r.status,
+        serviceType: r.serviceType,
         pickupCity: city(r.pickupCity),
         dropoffCity: city(r.dropoffCity),
         pickupDate: fromDate(r.pickupDate),
@@ -398,7 +445,7 @@ export class RequestsService {
   }
 
   /** Open requests that at least one of the carrier's vehicles can carry, soonest first. */
-  async available(user: AuthUser, q: Pagination & { pickupCityId?: number; dropoffCityId?: number }) {
+  async available(user: AuthUser, q: Pagination & { pickupCityId?: number; dropoffCityId?: number; serviceType?: ServiceType }) {
     const vehicles = await this.eligibleVehicles(user);
     if (!vehicles.length) return { items: [], page: q.page, pageSize: q.pageSize, total: 0, eligible: false };
     const today = moroccoToday();
@@ -411,6 +458,7 @@ export class RequestsService {
         totalWeightKg: { lte: maxPayload },
         ...(q.pickupCityId ? { pickupCityId: q.pickupCityId } : {}),
         ...(q.dropoffCityId ? { dropoffCityId: q.dropoffCityId } : {}),
+        ...(q.serviceType ? { serviceType: q.serviceType } : {}),
       },
       include: FULL_INCLUDE,
       orderBy: [{ pickupDate: 'asc' }, { publishedAt: 'asc' }],
@@ -473,6 +521,7 @@ export class RequestsService {
       items: rows.map((r) => ({
         id: r.id,
         status: r.status,
+        serviceType: r.serviceType,
         customer: r.customer,
         pickupCity: city(r.pickupCity),
         dropoffCity: city(r.dropoffCity),

@@ -102,3 +102,13 @@ test('whatsapp link encodes text and strips the plus sign', () => {
   assert.equal(whatsappLink('+212612345678', 'Salam & bonjour'), 'https://wa.me/212612345678?text=Salam%20%26%20bonjour');
   assert.equal(whatsappLink(null, 'x'), 'https://wa.me/?text=x');
 });
+
+test('fish, trailers, motorcycles and Agadir suburbs are understood', () => {
+  const say = (s: string) => extractFromText(s, '2026-12-30');
+  assert.deepEqual(say('بغيت نصيفط الحوت من أكادير لكازا').cargoCategories, ['FISH_SEAFOOD']);
+  assert.deepEqual(say('je veux envoyer des fruits de mer').cargoCategories, ['FISH_SEAFOOD']);
+  assert.deepEqual(say('je veux envoyer des fruits').cargoCategories, ['FRESH_PRODUCE']);
+  assert.equal(say('عندي رموك خاوي').vehicleCategory?.value, 'SEMI_TRAILER');
+  assert.equal(say('besoin d une moto').vehicleCategory?.value, 'MOTORCYCLE');
+  assert.equal(say('بغيت نصيفط من أيت ملول لمراكش').pickupCity?.value, 'ait-melloul');
+});

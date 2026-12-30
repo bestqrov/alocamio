@@ -11,6 +11,7 @@ import {
   paginationSchema,
   publishRequestSchema,
   requestDraftSchema,
+  serviceAreaSchema,
   REQUEST_STATUSES,
   type RequestDraft,
 } from '@alocamio/shared';
@@ -36,7 +37,25 @@ export class CitiesController {
   @Public()
   @Get()
   async list() {
-    return (await this.requests.cities()).map(({ id, slug, nameAr, nameFr }) => ({ id, slug, nameAr, nameFr }));
+    const [cities, open] = await Promise.all([this.requests.cities(), this.requests.openServices()]);
+    return cities.map(({ id, slug, nameAr, nameFr, zone }) => ({ id, slug, nameAr, nameFr, zone, services: open.get(zone) ?? [] }));
+  }
+}
+
+@ApiTags('admin')
+@Controller('admin/services')
+@Roles('ADMIN')
+export class AdminServicesController {
+  constructor(private readonly requests: RequestsService) {}
+
+  @Get()
+  list() {
+    return this.requests.serviceAreas();
+  }
+
+  @Put()
+  set(@Body(new ZodValidationPipe(serviceAreaSchema)) body: z.output<typeof serviceAreaSchema>, @CurrentUser() me: AuthUser, @Req() req: Request) {
+    return this.requests.setServiceArea(me, ip(req), body);
   }
 }
 

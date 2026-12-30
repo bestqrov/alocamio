@@ -30,6 +30,10 @@ const FILE_NAMES: Record<VehicleDocumentType, string> = {
   INSURANCE: 'assurance',
   TECHNICAL_INSPECTION: 'visite-technique',
   TRANSPORT_AUTHORIZATION: 'autorisation-transport',
+  TRAILER_CARTE_GRISE: 'carte-grise-remorque',
+  TRAILER_INSURANCE: 'assurance-remorque',
+  TRAILER_TECHNICAL_INSPECTION: 'visite-technique-remorque',
+  SANITARY_APPROVAL: 'agrement-sanitaire',
   OTHER: 'document',
 };
 

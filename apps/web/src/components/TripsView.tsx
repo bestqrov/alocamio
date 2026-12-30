@@ -6,20 +6,25 @@ import { moroccoToday } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
-import type { City, Page, Trip, Vehicle } from '@/lib/types';
+import type { CityOption, Page, Trip, Vehicle } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { cityLabel } from './RequestsList';
 import { TripMatches } from './MatchesPanel';
+import { EmptyReturnForm } from './ReturnTrip';
+import { RoutePicker, knownRoutes } from './RoutePicker';
 import { VoiceCapture } from './VoiceCapture';
 
 /** Announce trips (including return trips) with spare capacity, and manage them. */
-export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
+export function TripsView({ locale, t, startReturn = false }: { locale: Locale; t: Dictionary; startReturn?: boolean }) {
   const tr = t.trips;
   const { data: trips, reload } = useLoad<Page<Trip>>('/trips/mine?pageSize=100', locale);
   const { data: vehicles } = useLoad<Page<Vehicle>>('/vehicles?pageSize=100', locale);
-  const { data: cities } = useLoad<City[]>('/cities', locale);
+  const { data: cities } = useLoad<CityOption[]>('/cities', locale);
   const [creating, setCreating] = useState(false);
+  const [returning, setReturning] = useState(startReturn);
+  const [ends, setEnds] = useState({ originCityId: 0, destinationCityId: 0 });
+  const [via, setVia] = useState<number[]>([]);
   const [byVoice, setByVoice] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [matchesFor, setMatchesFor] = useState<string | null>(null);
@@ -27,13 +32,32 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
   const [busy, setBusy] = useState(false);
   const verified = (vehicles?.items ?? []).filter((v) => v.status === 'VERIFIED');
 
+  /** A new pair of cities starts from its usual road. */
+  function pickCity(name: 'originCityId' | 'destinationCityId', id: number) {
+    const next = { ...ends, [name]: id };
+    setEnds(next);
+    setVia(knownRoutes(cities ?? [], next.originCityId, next.destinationCityId)[0]?.via ?? []);
+  }
+
+  function closeForm() {
+    setCreating(false);
+    setEnds({ originCityId: 0, destinationCityId: 0 });
+    setVia([]);
+  }
+
+  async function onReturnCreated(trip: Trip) {
+    setReturning(false);
+    await reload();
+    setMatchesFor(trip.id);
+  }
+
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const body = {
       vehicleId: String(f.get('vehicleId')),
-      originCityId: Number(f.get('originCityId')),
-      destinationCityId: Number(f.get('destinationCityId')),
+      ...ends,
+      viaCityIds: via,
       departureDate: String(f.get('departureDate')),
       flexibleDays: Number(f.get('flexibleDays') || 0),
       departureTimeFrom: String(f.get('departureTimeFrom') || '') || null,
@@ -47,7 +71,7 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
     setError(null);
     try {
       await api.post('/trips', body);
-      setCreating(false);
+      closeForm();
       await reload();
     } catch (err) {
       setError(errorMessage(t, err));
@@ -67,10 +91,10 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
     }
   }
 
-  const citySelect = (name: string, label: string) => (
+  const citySelect = (name: 'originCityId' | 'destinationCityId', label: string) => (
     <label>
       {label}
-      <select name={name} required defaultValue="">
+      <select name={name} required value={ends[name] || ''} onChange={(e) => pickCity(name, Number(e.target.value))}>
         <option value="">{t.requests.chooseCity}</option>
         {cities?.map((c) => (
           <option key={c.id} value={c.id}>
@@ -83,9 +107,12 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
 
   return (
     <div className="stack">
-      {!creating && !byVoice && (
+      {!creating && !byVoice && !returning && (
         <div className="row-actions">
-          <button className="button primary" type="button" onClick={() => setCreating(true)} disabled={vehicles !== null && verified.length === 0}>
+          <button className="button primary" type="button" onClick={() => setReturning(true)} disabled={vehicles !== null && verified.length === 0}>
+            ↩ {t.returns.button}
+          </button>
+          <button className="button" type="button" onClick={() => setCreating(true)} disabled={vehicles !== null && verified.length === 0}>
             + {tr.new}
           </button>
           <button className="button" type="button" onClick={() => setByVoice(true)} disabled={vehicles !== null && verified.length === 0}>
@@ -93,6 +120,7 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
           </button>
         </div>
       )}
+      {returning && cities && verified.length > 0 && <EmptyReturnForm locale={locale} t={t} vehicles={verified} cities={cities} onCreated={(trip) => void onReturnCreated(trip)} onCancel={() => setReturning(false)} />}
       {byVoice && (
         <>
           <VoiceCapture locale={locale} t={t} purpose="TRIP" onDone={() => void reload()} />
@@ -116,6 +144,9 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
           </label>
           {citySelect('originCityId', tr.origin)}
           {citySelect('destinationCityId', tr.destination)}
+          {cities && ends.originCityId > 0 && ends.destinationCityId > 0 && ends.originCityId !== ends.destinationCityId && (
+            <RoutePicker locale={locale} t={t} cities={cities} from={ends.originCityId} to={ends.destinationCityId} via={via} onChange={setVia} />
+          )}
           <label className="choice">
             <input type="checkbox" name="isReturn" />
             {tr.isReturn}
@@ -164,7 +195,7 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
             <button className="button primary" type="submit" disabled={busy}>
               {busy ? t.form.working : tr.publish}
             </button>
-            <button className="button" type="button" onClick={() => setCreating(false)}>
+            <button className="button" type="button" onClick={closeForm}>
               {t.common.cancel}
             </button>
           </div>
@@ -193,6 +224,11 @@ export function TripsView({ locale, t }: { locale: Locale; t: Dictionary }) {
             <p>
               {trip.availableKg} {t.requests.kg} {tr.available} · {trip.reservedKg} {t.requests.kg} {tr.reserved}
             </p>
+            {trip.via.length > 0 && (
+              <p className="muted">
+                {t.routes.via}: {trip.via.map((c) => cityLabel(c, locale)).join(locale === 'ar' ? ' ← ' : ' → ')}
+              </p>
+            )}
             {trip.acceptedCategories.length > 0 && <p className="muted">{trip.acceptedCategories.map((c) => t.cargoCategories[c]).join(', ')}</p>}
             {trip.status === 'OPEN' && cancelling !== trip.id && (
               <div className="row-actions">

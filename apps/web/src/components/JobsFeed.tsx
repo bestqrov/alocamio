@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { SERVICE_TYPES } from '@alocamio/shared/constants';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import type { City, Feed } from '@/lib/types';
@@ -15,8 +16,9 @@ export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
   const j = t.jobs;
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [service, setService] = useState('');
   const { data: cities } = useLoad<City[]>('/cities', locale);
-  const qs = new URLSearchParams({ pageSize: '50', ...(from ? { pickupCityId: from } : {}), ...(to ? { dropoffCityId: to } : {}) });
+  const qs = new URLSearchParams({ pageSize: '50', ...(from ? { pickupCityId: from } : {}), ...(to ? { dropoffCityId: to } : {}), ...(service ? { serviceType: service } : {}) });
   const { data, error } = useLoad<Feed>(`/requests/available?${qs}`, locale);
 
   const select = (value: string, set: (v: string) => void, label: string) => (
@@ -38,6 +40,17 @@ export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
       <div className="grid3">
         {select(from, setFrom, j.filterFrom)}
         {select(to, setTo, j.filterTo)}
+        <label>
+          {t.services.label}
+          <select value={service} onChange={(e) => setService(e.target.value)}>
+            <option value="">{t.services.all}</option>
+            {SERVICE_TYPES.map((s) => (
+              <option key={s} value={s}>
+                {t.services.names[s]}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       {error ? (
         <p className="error" role="alert">
@@ -63,6 +76,7 @@ export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
                 </span>
               </Link>
               <p className="muted">
+                {q.serviceType && `${t.services.names[q.serviceType]} · `}
                 {q.totalWeightKg} {t.requests.kg} · {q.items.map((i) => t.cargoCategories[i.category]).join(', ')}
                 {q.distanceKm != null && ` · ~${q.distanceKm} ${t.requests.km}`}
                 {q.mediaCount > 0 && ` · ${q.mediaCount} ${j.photos}`}

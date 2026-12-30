@@ -60,6 +60,7 @@ export type AuditAction =
   | 'admin.pricing.created'
   | 'admin.pricing.activated'
   | 'admin.pricing.deactivated'
+  | 'admin.service.changed'
   | 'voice.created'
   | 'voice.confirmed'
   | 'voice.discarded'

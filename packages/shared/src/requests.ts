@@ -8,6 +8,7 @@ import {
   MOROCCO_BOUNDS,
   QUANTITY_UNITS,
   REQUEST_STATUSES,
+  SERVICE_TYPES,
   VEHICLE_CATEGORIES,
   VEHICLE_MAX_DIMENSION_CM,
   VEHICLE_MAX_WEIGHT_KG,
@@ -104,6 +105,9 @@ export const publishRequestSchema = z.object({ confirmed: z.literal(true) }).str
 const cityFilter = z.coerce.number().int().positive().optional();
 
 /** Carrier feed filters. */
-export const availableRequestsQuerySchema = paginationSchema.extend({ pickupCityId: cityFilter, dropoffCityId: cityFilter }).strict();
+export const availableRequestsQuerySchema = paginationSchema.extend({ pickupCityId: cityFilter, dropoffCityId: cityFilter, serviceType: z.enum(SERVICE_TYPES).optional() }).strict();
+
+/** Admin: open or close one service in one city zone (by pickup). */
+export const serviceAreaSchema = z.object({ zone: z.string().trim().min(1).max(40), service: z.enum(SERVICE_TYPES), enabled: z.boolean() }).strict();
 
 export const myRequestsQuerySchema = paginationSchema.extend({ status: z.enum(REQUEST_STATUSES).optional() }).strict();

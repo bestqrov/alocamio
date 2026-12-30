@@ -6,7 +6,7 @@ import type { Dictionary } from '@/i18n/dictionaries';
 import type { OfferView } from '@/lib/types';
 
 export const dateTime = (iso: string, locale: Locale) =>
-  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-MA' : 'fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Casablanca' }).format(new Date(iso));
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-MA' : 'fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' /* Morocco, GMT all year since September 2026 */ }).format(new Date(iso));
 
 /** One offer: price, what it includes, the carrier's public identity and the negotiation history. */
 export function OfferCard({ locale, t, offer, children }: { locale: Locale; t: Dictionary; offer: OfferView; children?: React.ReactNode }) {

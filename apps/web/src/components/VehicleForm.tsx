@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { VEHICLE_CATEGORIES, VEHICLE_MAX_WEIGHT_KG } from '@alocamio/shared/constants';
+import { TRAILER_CATEGORIES, VEHICLE_BODY_TYPES, VEHICLE_CATEGORIES, VEHICLE_MAX_GROSS_KG, VEHICLE_MAX_WEIGHT_KG, type VehicleCategory } from '@alocamio/shared/constants';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
@@ -20,7 +20,14 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
   const router = useRouter();
   const { data: companies } = useLoad<Company[]>(vehicle ? null : '/companies/mine', locale);
   const manageable = companies?.filter((c) => c.myRole === 'OWNER' || c.myRole === 'MANAGER') ?? [];
-  const [refrigerated, setRefrigerated] = useState(vehicle?.refrigerated ?? false);
+  const [category, setCategory] = useState<VehicleCategory>(vehicle?.category ?? 'CAMIONNETTE');
+  const [coldChecked, setColdChecked] = useState(vehicle?.refrigerated ?? false);
+  // Only the fields that make sense for the chosen class are shown and sent.
+  const isMoto = category === 'MOTORCYCLE';
+  const hasBody = !isMoto && category !== 'TRIPORTEUR';
+  const canTow = (TRAILER_CATEGORIES as readonly string[]).includes(category);
+  const refrigerated = category === 'REFRIGERATED_TRUCK' || (!isMoto && coldChecked);
+  const x = t.vehicleMore;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -28,12 +35,15 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const body: Record<string, unknown> = {
-      category: String(f.get('category')),
+      category,
       plateNumber: String(f.get('plateNumber') ?? ''),
       make: String(f.get('make') ?? ''),
       model: String(f.get('model') ?? ''),
       year: num(f, 'year'),
       maxWeightKg: num(f, 'maxWeightKg'),
+      grossWeightKg: hasBody ? num(f, 'grossWeightKg') : null,
+      bodyType: hasBody ? String(f.get('bodyType') ?? '') || null : null,
+      trailerPlate: canTow ? String(f.get('trailerPlate') ?? '').trim() || null : null,
       cargoLengthCm: num(f, 'cargoLengthCm'),
       cargoWidthCm: num(f, 'cargoWidthCm'),
       cargoHeightCm: num(f, 'cargoHeightCm'),
@@ -74,7 +84,7 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
       )}
       <label>
         {t.vehicles.category}
-        <select name="category" defaultValue={vehicle?.category ?? 'CAMIONNETTE'} required>
+        <select name="category" value={category} onChange={(e) => setCategory(e.target.value as VehicleCategory)} required>
           {VEHICLE_CATEGORIES.map((c) => (
             <option key={c} value={c}>
               {t.categories[c]}
@@ -90,6 +100,33 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
         {t.vehicles.maxWeight}
         <input name="maxWeightKg" type="number" inputMode="numeric" min={1} max={VEHICLE_MAX_WEIGHT_KG} defaultValue={vehicle?.maxWeightKg ?? ''} required />
       </label>
+      {hasBody && (
+        <>
+          <label>
+            {x.gross} <small>{t.common.optional}</small>
+            <input name="grossWeightKg" type="number" inputMode="numeric" min={1} max={VEHICLE_MAX_GROSS_KG} defaultValue={vehicle?.grossWeightKg ?? ''} />
+            <small>{x.grossHint}</small>
+          </label>
+          <label>
+            {x.body} <small>{t.common.optional}</small>
+            <select name="bodyType" defaultValue={vehicle?.bodyType ?? ''}>
+              <option value="">{x.bodyNone}</option>
+              {VEHICLE_BODY_TYPES.map((b) => (
+                <option key={b} value={b}>
+                  {x.bodies[b]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
+      {canTow && (
+        <label>
+          {x.trailer} {category !== 'SEMI_TRAILER' && <small>{t.common.optional}</small>}
+          <input name="trailerPlate" defaultValue={vehicle?.trailerPlate ?? ''} maxLength={20} required={category === 'SEMI_TRAILER'} />
+          {category !== 'SEMI_TRAILER' && <small>{x.trailerHint}</small>}
+        </label>
+      )}
       <fieldset className="grid3">
         <legend>
           {t.vehicles.dimensions} <small>{t.common.optional}</small>
@@ -107,10 +144,12 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
           <input name="cargoHeightCm" type="number" inputMode="numeric" min={1} defaultValue={vehicle?.cargoHeightCm ?? ''} />
         </label>
       </fieldset>
-      <label className="choice">
-        <input type="checkbox" checked={refrigerated} onChange={(e) => setRefrigerated(e.target.checked)} />
-        {t.vehicles.refrigerated}
-      </label>
+      {!isMoto && (
+        <label className="choice">
+          <input type="checkbox" checked={refrigerated} disabled={category === 'REFRIGERATED_TRUCK'} onChange={(e) => setColdChecked(e.target.checked)} />
+          {t.vehicles.refrigerated}
+        </label>
+      )}
       {refrigerated && (
         <fieldset className="grid3">
           <legend>{t.vehicles.temps}</legend>

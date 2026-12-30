@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { MeResponse } from '@alocamio/shared';
+import { whatsappLink } from '@alocamio/shared/voice';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
@@ -159,6 +160,18 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
                     <Icon name="search" size={18} />
                     {a.findJobs}
                   </Link>
+                )}
+                {seesJobs && (
+                  <Link className="l-btn ghost" href={`/${locale}/trips?empty=1`}>
+                    <Icon name="route" size={18} />
+                    {t.returns.button}
+                  </Link>
+                )}
+                {(isCarrier || isStaff) && (
+                  <a className="l-btn ghost" target="_blank" rel="noopener noreferrer" href={whatsappLink(null, t.invite.text.replace('{url}', `${window.location.origin}/${locale}/register?role=carrier`))}>
+                    <Icon name="users" size={18} />
+                    {t.invite.button}
+                  </a>
                 )}
               </div>
             )}

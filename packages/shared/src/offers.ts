@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CARGO_CATEGORIES, DEFAULT_OFFER_VALIDITY_HOURS, MAX_FLEXIBLE_DAYS, MAX_OFFER_VALIDITY_HOURS, MAX_PRICE_CENTIMES, MIN_PRICE_CENTIMES, TRIP_STATUSES, VEHICLE_MAX_WEIGHT_KG } from './constants';
+import { CARGO_CATEGORIES, DEFAULT_OFFER_VALIDITY_HOURS, MAX_FLEXIBLE_DAYS, MAX_OFFER_VALIDITY_HOURS, MAX_PRICE_CENTIMES, MAX_TRIP_STOPS, MIN_PRICE_CENTIMES, TRIP_STATUSES, VEHICLE_MAX_WEIGHT_KG } from './constants';
 import { paginationSchema } from './auth';
 
 const text = (max: number) =>
@@ -13,6 +13,9 @@ const text = (max: number) =>
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'invalid_time' });
 const cityId = z.number().int().positive();
 const price = z.number().int().min(MIN_PRICE_CENTIMES, { message: 'price_too_low' }).max(MAX_PRICE_CENTIMES, { message: 'price_too_high' });
+
+/** Cities passed through, in order. Omitted = the usual road for this pair of cities, when known; [] = direct. */
+const viaCityIds = z.array(cityId).max(MAX_TRIP_STOPS).optional();
 
 const tripFields = {
   departureDate: z.iso.date(),
@@ -38,11 +41,14 @@ export const createTripSchema = z
     originCityId: cityId,
     destinationCityId: cityId,
     isReturn: z.boolean().default(false),
+    viaCityIds,
     ...tripFields,
   })
   .strict()
   .superRefine((v, ctx) => {
     if (v.originCityId === v.destinationCityId) ctx.addIssue({ code: 'custom', path: ['destinationCityId'], message: 'same_origin_destination' });
+    const all = [v.originCityId, ...(v.viaCityIds ?? []), v.destinationCityId];
+    if (v.viaCityIds?.length && new Set(all).size !== all.length) ctx.addIssue({ code: 'custom', path: ['viaCityIds'], message: 'route_city_repeated' });
     timesOrdered(v, ctx);
   });
 export type CreateTripInput = z.input<typeof createTripSchema>;
@@ -53,6 +59,7 @@ export const updateTripSchema = z
     flexibleDays: z.number().int().min(0).max(MAX_FLEXIBLE_DAYS).optional(),
     departureTimeFrom: tripFields.departureTimeFrom,
     departureTimeTo: tripFields.departureTimeTo,
+    viaCityIds,
     capacityKg: tripFields.capacityKg.optional(),
     acceptedCategories: z.array(z.enum(CARGO_CATEGORIES)).max(CARGO_CATEGORIES.length).optional(),
     notes: tripFields.notes,

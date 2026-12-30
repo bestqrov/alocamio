@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { VEHICLE_DOCUMENT_TYPES } from '@alocamio/shared/constants';
+import { vehicleDocumentPlan } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api, ApiError } from '@/lib/api';
@@ -34,6 +35,8 @@ export function VehicleDetail({ locale, t, id }: { locale: Locale; t: Dictionary
     }
   }
 
+  const plan = vehicleDocumentPlan(v);
+  const hasTrailer = plan.some((d) => d.type === 'TRAILER_CARTE_GRISE');
   const dims = [v.cargoLengthCm, v.cargoWidthCm, v.cargoHeightCm];
 
   return (
@@ -52,6 +55,17 @@ export function VehicleDetail({ locale, t, id }: { locale: Locale; t: Dictionary
         <p>
           {t.vehicles.maxWeight}: <strong>{v.maxWeightKg} kg</strong>
         </p>
+        {(v.grossWeightKg || v.bodyType || v.trailerPlate) && (
+          <p>
+            {[
+              v.grossWeightKg && `${t.vehicleMore.gross}: ${v.grossWeightKg}`,
+              v.bodyType && `${t.vehicleMore.body}: ${t.vehicleMore.bodies[v.bodyType]}`,
+              v.trailerPlate && `${t.vehicleMore.trailer}: ${v.trailerPlate}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
         {dims.some((d) => d !== null) && (
           <p>
             {t.vehicles.dimensions}: <span dir="ltr">{dims.map((d) => d ?? '–').join(' × ')}</span>
@@ -88,7 +102,17 @@ export function VehicleDetail({ locale, t, id }: { locale: Locale; t: Dictionary
         />
       )}
 
-      <DocumentsPanel locale={locale} t={t} basePath={`/vehicles/${id}/documents`} types={VEHICLE_DOCUMENT_TYPES} editable={!inactive} />
+      <section className="card">
+        <h2>{t.vehicleMore.docsTitle}</h2>
+        <ul>
+          {plan.map((d) => (
+            <li key={d.type}>
+              {t.docTypes[d.type]} <small className="muted">({t.vehicleMore.needs[d.need]})</small>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <DocumentsPanel locale={locale} t={t} basePath={`/vehicles/${id}/documents`} types={VEHICLE_DOCUMENT_TYPES.filter((d) => hasTrailer || !d.startsWith('TRAILER_'))} editable={!inactive} />
       {message && (
         <p className="error" role="alert">
           {message}

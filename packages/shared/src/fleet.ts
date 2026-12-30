@@ -4,9 +4,12 @@ import {
   CARRIER_DOCUMENT_TYPES,
   COMPANY_DOCUMENT_TYPES,
   COMPANY_MEMBER_ROLES,
+  TRAILER_CATEGORIES,
+  VEHICLE_BODY_TYPES,
   VEHICLE_CATEGORIES,
   VEHICLE_DOCUMENT_TYPES,
   VEHICLE_MAX_DIMENSION_CM,
+  VEHICLE_MAX_GROSS_KG,
   VEHICLE_MAX_WEIGHT_KG,
 } from './constants';
 import { LOCALES } from './roles';
@@ -72,6 +75,10 @@ const vehicleFields = z.object({
   model: optionalText(40),
   year: z.number().int().min(1960).max(2100).nullable().optional(),
   maxWeightKg: z.number().int().min(1).max(VEHICLE_MAX_WEIGHT_KG),
+  /** Gross weight on the carte grise (PTAC, or PTRA with a trailer). */
+  grossWeightKg: z.number().int().min(1).max(VEHICLE_MAX_GROSS_KG).nullable().optional(),
+  bodyType: z.enum(VEHICLE_BODY_TYPES).nullable().optional(),
+  trailerPlate: plateField.nullable().optional(),
   cargoLengthCm: dimension.nullable().optional(),
   cargoWidthCm: dimension.nullable().optional(),
   cargoHeightCm: dimension.nullable().optional(),
@@ -81,6 +88,23 @@ const vehicleFields = z.object({
 });
 
 type VehicleShape = Partial<z.output<typeof vehicleFields>>;
+
+/** Rules between a vehicle's fields; the API checks them again on the merged result of an edit. */
+export type VehicleRuleProblem = 'gross_weight_too_low' | 'trailer_plate_required' | 'trailer_not_allowed' | 'trailer_plate_same_as_vehicle';
+export function vehicleRuleProblems(v: {
+  category?: string;
+  plateNumber?: string;
+  maxWeightKg?: number;
+  grossWeightKg?: number | null;
+  trailerPlate?: string | null;
+}): { path: string; message: VehicleRuleProblem }[] {
+  const p: { path: string; message: VehicleRuleProblem }[] = [];
+  if (v.grossWeightKg != null && v.maxWeightKg != null && v.grossWeightKg <= v.maxWeightKg) p.push({ path: 'grossWeightKg', message: 'gross_weight_too_low' });
+  if (v.category === 'SEMI_TRAILER' && !v.trailerPlate) p.push({ path: 'trailerPlate', message: 'trailer_plate_required' });
+  if (v.trailerPlate && v.category && !(TRAILER_CATEGORIES as readonly string[]).includes(v.category)) p.push({ path: 'trailerPlate', message: 'trailer_not_allowed' });
+  if (v.trailerPlate && v.trailerPlate === v.plateNumber) p.push({ path: 'trailerPlate', message: 'trailer_plate_same_as_vehicle' });
+  return p;
+}
 
 function checkVehicle(v: VehicleShape, ctx: z.RefinementCtx) {
   const hasTemp = (v.minTempC ?? null) !== null || (v.maxTempC ?? null) !== null;
@@ -101,7 +125,10 @@ export const createVehicleSchema = vehicleFields
     companyId: z.uuid().optional(),
   })
   .strict()
-  .superRefine(checkVehicle);
+  .superRefine((v, ctx) => {
+    checkVehicle(v, ctx);
+    for (const { path, message } of vehicleRuleProblems(v)) ctx.addIssue({ code: 'custom', path: [path], message });
+  });
 export type CreateVehicleInput = z.input<typeof createVehicleSchema>;
 
 export const updateVehicleSchema = vehicleFields
@@ -116,6 +143,8 @@ export const VEHICLE_VERIFIED_FIELDS = [
   'category',
   'plateNumber',
   'maxWeightKg',
+  'grossWeightKg',
+  'trailerPlate',
   'cargoLengthCm',
   'cargoWidthCm',
   'cargoHeightCm',

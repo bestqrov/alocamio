@@ -35,6 +35,11 @@ test('publishProblems lists what is missing', () => {
   assert.deepEqual(publishProblems({ ...ok, needsLoading: true }, today), ['loading_responsibility_required']);
 });
 
-test('moroccoToday uses the Casablanca time zone', () => {
-  assert.equal(moroccoToday(new Date('2026-12-25T23:30:00Z')), '2026-12-26'); // UTC+1 in winter
+test('before that, moroccoToday follows the Casablanca time zone', () => {
+  assert.equal(moroccoToday(new Date('2025-12-25T23:30:00Z')), '2025-12-26'); // GMT+1 at the time
+});
+
+test('since 20 September 2026 Morocco is on GMT: 23:30 UTC is still the same day', () => {
+  assert.equal(moroccoToday(new Date('2026-12-30T23:30:00Z')), '2026-12-30');
+  assert.equal(moroccoToday(new Date('2026-12-31T00:30:00Z')), '2026-12-31');
 });

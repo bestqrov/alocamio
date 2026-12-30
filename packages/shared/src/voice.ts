@@ -83,6 +83,8 @@ export const CITY_ALIASES: Record<string, string[]> = {
   agadir: ['agadir', 'gadir', 'أكادير', 'اكادير', 'اكدير', 'أڭادير'],
   inezgane: ['inezgane', 'inzgan', 'انزكان', 'إنزكان'],
   taroudant: ['taroudant', 'taroudannt', 'تارودانت'],
+  'ait-melloul': ['ait melloul', 'ait mloul', 'ait mellul', 'ايت ملول', 'أيت ملول'],
+  dcheira: ['dcheira', 'dchira', 'الدشيرة', 'الدشيره', 'دشيرة'],
   tiznit: ['tiznit', 'تيزنيت'],
   guelmim: ['guelmim', 'goulmim', 'كلميم', 'ڭلميم'],
   laayoune: ['laayoune', 'layoune', 'laayoun', 'العيون'],
@@ -104,13 +106,20 @@ export const CITY_ALIASES: Record<string, string[]> = {
 
 const VEHICLE_ALIASES: [string, string[]][] = [
   ['REFRIGERATED_TRUCK', ['camion frigo', 'camion frigorifique', 'frigorifique', 'refrigere', 'كاميو فريكو', 'كاميون فريكو', 'شاحنة مبردة', 'شاحنه مبرده', 'مبردة', 'مبرده', 'مبرد']],
+  ['SEMI_TRAILER', ['semi remorque', 'semi', 'remorque', 'سمي رموك', 'سيمي رموك', 'رموك', 'ريموك']],
+  ['HEAVY_TRUCK', ['poids lourd', 'gros camion', 'شاحنة كبيرة', 'كاميو كبير', 'كاميون كبير']],
   ['TRIPORTEUR', ['triporteur', 'tribortor', 'تريبورتور', 'تري بورتور', 'موطور تريبورتور']],
   ['SMALL_UTILITY', ['fourgonnette', 'fourgonette', 'farkonet', 'farkonit', 'فاركونيت', 'فركونيت', 'فاركونيط', 'kangoo', 'kango', 'كونكو', 'partner', 'berlingo', 'بارتنير']],
   ['PICKUP', ['pickup', 'pick up', 'pick-up', 'بيكوب', 'بيك اب', 'بيكاب']],
   ['FOURGON', ['fourgon', 'fourgo', 'فوركو', 'فورڭو', 'فورغو', 'transit', 'ترانزيت', 'master', 'ماستر', 'sprinter']],
   ['CAMIONNETTE', ['camionnette', 'camionette', 'كاميونيت', 'كاميونيط', 'honda', 'هوندا', 'هونضا', 'mitsubishi canter', 'canter', 'كانتر']],
-  ['TRUCK', ['camion', 'kamio', 'kamion', 'كاميو', 'كاميون', 'شاحنة', 'شاحنه', 'طوبيس', 'semi remorque', 'remorque', 'رموك']],
+  ['TRUCK', ['camion', 'kamio', 'kamion', 'كاميو', 'كاميون', 'شاحنة', 'شاحنه', 'طوبيس']],
+  // "موطور" also means an engine: left out, never guessed.
+  ['MOTORCYCLE', ['moto', 'motos', 'motocycle', 'scooter', 'سكوتر', 'دراجة نارية']],
 ];
+
+/** "Fruits de mer" is not fruit: these phrases are read before the fresh-produce words. */
+const SEAFOOD_PHRASES = ['fruits de mer', 'فواكه البحر'];
 
 const CARGO_ALIASES: [string, string[]][] = [
   ['MOVING', ['demenagement', 'demenager', 'tr7il', 't7wil', 'رحيل', 'ترحال', 'نرحل', 'تحويل الدار', 'نحول الدار', 'حوايج الدار']],
@@ -119,6 +128,7 @@ const CARGO_ALIASES: [string, string[]][] = [
   ['CONSTRUCTION_MATERIALS', ['ciment', 'brique', 'briques', 'sable', 'carrelage', 'fer', 'beton', 'سيمة', 'سيما', 'سيمه', 'ياجور', 'الياجور', 'رملة', 'رمله', 'زليج', 'حديد', 'لاجور']],
   ['FRESH_PRODUCE', ['legumes', 'fruits', 'khodra', 'خضرة', 'خضره', 'خضر', 'فواكه', 'ماطيشة', 'ماطيشه', 'بطاطا', 'ليمون']],
   ['FROZEN', ['surgele', 'surgeles', 'congele', 'congeles', 'مجمد', 'مجمدات', 'مجلد', 'مثلج']],
+  ['FISH_SEAFOOD', ['poisson', 'poissons', 'sardine', 'sardines', 'crevettes', 'poulpe', '7out', 'l7out', 'hout', 'حوت', 'سمك', 'سردين', 'قمرون', 'كروفيت', ...SEAFOOD_PHRASES]],
   ['AGRICULTURAL', ['fourrage', 'paille', 'ble', 'orge', 'engrais', 'علف', 'تبن', 'قمح', 'شعير', 'زرع', 'سماد', 'غبار']],
   ['PARCELS', ['carton', 'cartons', 'colis', 'paquet', 'paquets', 'كرطونة', 'كرطونه', 'كراطن', 'كراطين', 'طرود', 'طرد', 'باكية', 'باكيات']],
   ['TEXTILES', ['tissu', 'tissus', 'textile', 'vetements', 'ثوب', 'تواب', 'ملابس', 'حوايج']],
@@ -418,7 +428,8 @@ export function extractFromText(input: string, today: string): Extraction {
   }
 
   // Cargo
-  const cargoCategories = CARGO_ALIASES.filter(([, words]) => words.some((w) => hasPhrase(text, w))).map(([c]) => c);
+  const noSeafood = SEAFOOD_PHRASES.reduce((s, p) => s.replaceAll(normalizeText(p), ' '), text);
+  const cargoCategories = CARGO_ALIASES.filter(([c, words]) => words.some((w) => hasPhrase(c === 'FRESH_PRODUCE' ? noSeafood : text, w))).map(([c]) => c);
   if (FRIDGE_WORDS.some((w) => hasPhrase(text, w)) && vehicleCategory?.value !== 'REFRIGERATED_TRUCK') unclear.push('fridge_or_refrigerated');
 
   return {

@@ -109,6 +109,47 @@ describe('Phase 3 — cargo & requests (integration)', () => {
     expect(res.body.find((x: { slug: string }) => x.slug === 'casablanca')).toMatchObject({ nameAr: 'الدار البيضاء', nameFr: 'Casablanca' });
   });
 
+  describe('services', () => {
+    const id = async (slug: string) => (await prisma.city.findUniqueOrThrow({ where: { slug } })).id;
+
+    it('tells local transport, motorcycle delivery and intercity apart, whatever the cargo', async () => {
+      const { c } = await customer();
+      const serviceOf = async (extra: object) => (await c.post('/api/v1/requests', completeDraft(extra)).expect(201)).body.serviceType;
+      const inezgane = { pickupCityId: agadir, dropoffCityId: await id('inezgane') };
+      expect(await serviceOf({})).toBe('INTERCITY');
+      expect(await serviceOf(inezgane)).toBe('LOCAL_TRANSPORT');
+      expect(await serviceOf({ ...inezgane, dropoffCityId: await id('ait-melloul'), preferredVehicleCategory: 'MOTORCYCLE' })).toBe('MOTO_DELIVERY');
+      expect(await serviceOf({ dropoffCityId: null })).toBeNull();
+      expect(await serviceOf({ items: [{ ...fridgeItem, category: 'FISH_SEAFOOD', requiresRefrigeration: true }] })).toBe('INTERCITY');
+    });
+
+    it('an admin opens a service per city; elsewhere the request stays a draft', async () => {
+      const { c } = await customer();
+      const oujda = await id('oujda');
+      const moto = { pickupCityId: oujda, dropoffCityId: oujda, preferredVehicleCategory: 'MOTORCYCLE', pickupLat: null, pickupLng: null, items: [{ ...fridgeItem, weightKg: 5 }] };
+      const r = (await c.post('/api/v1/requests', completeDraft(moto)).expect(201)).body;
+      const publish = () => c.post(`/api/v1/requests/${r.id}/publish`, { confirmed: true });
+      expect((await publish().expect(409)).body.message).toBe('service_not_available');
+      expect((await c.get(`/api/v1/requests/${r.id}`).expect(200)).body.status).toBe('DRAFT');
+
+      const change = { zone: 'oujda', service: 'MOTO_DELIVERY', enabled: true };
+      await c.put('/api/v1/admin/services', change).expect(403);
+      await c.get('/api/v1/admin/services').expect(403);
+      const admin = await signInAdmin(app);
+      await admin.c.put('/api/v1/admin/services', { ...change, zone: 'nowhere' }).expect(400);
+      const zones = (await admin.c.put('/api/v1/admin/services', change).expect(200)).body as { zone: string; cities: { slug: string }[]; services: string[] }[];
+      expect(zones.find((z) => z.zone === 'oujda')!.services).toContain('MOTO_DELIVERY');
+      expect(zones.find((z) => z.zone === 'agadir')!.cities.map((x) => x.slug).sort()).toEqual(['agadir', 'ait-melloul', 'dcheira', 'inezgane']);
+      const listed = (await c.get('/api/v1/cities').expect(200)).body.find((x: { slug: string }) => x.slug === 'oujda');
+      expect(listed.services).toContain('MOTO_DELIVERY');
+      await publish().expect(200);
+      expect(await prisma.auditLog.count({ where: { action: 'admin.service.changed', actorId: admin.id } })).toBe(1);
+
+      await admin.c.put('/api/v1/admin/services', { ...change, enabled: false }).expect(200);
+      expect((await c.get(`/api/v1/requests/${r.id}`).expect(200)).body.status).toBe('PUBLISHED');
+    });
+  });
+
   describe('drafts', () => {
     it('saves an incomplete draft and reports what is missing (offline / step-by-step)', async () => {
       const { c } = await customer();
