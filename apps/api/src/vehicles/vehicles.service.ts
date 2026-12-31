@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
-import { VEHICLE_VERIFIED_FIELDS, vehicleDocumentPlan, vehicleRuleProblems, type Pagination, type ReviewDecision, type createVehicleSchema, type updateVehicleSchema } from '@alocamio/shared';
+import { VEHICLE_FILLABLE_FIELDS, VEHICLE_VERIFIED_FIELDS, vehicleDocumentPlan, vehicleRuleProblems, type Pagination, type ReviewDecision, type createVehicleSchema, type updateVehicleSchema } from '@alocamio/shared';
 import { Prisma, type Vehicle, type VehicleStatus } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
@@ -65,7 +65,7 @@ export class VehiclesService {
     return this.access.forView(user, id);
   }
 
-  /** Editing a verified vehicle's identity or capacity sends it back to review. */
+  /** Editing a verified vehicle's identity or capacity sends it back to review; completing a missing size or body does not. */
   async update(user: AuthUser, ip: string | null, id: string, data: UpdateData): Promise<Vehicle> {
     const current = await this.access.forManage(user, id);
     if (current.status === 'INACTIVE') throw new ConflictException('vehicle_inactive');
@@ -87,7 +87,8 @@ export class VehiclesService {
     const changed = (Object.keys(data) as (keyof UpdateData)[]).filter(
       (k) => data[k] !== undefined && (data[k] ?? null) !== ((current as Record<string, unknown>)[k] ?? null),
     );
-    const needsReview = current.status === 'VERIFIED' && changed.some((k) => (VEHICLE_VERIFIED_FIELDS as readonly string[]).includes(k));
+    const completed = (k: string) => (VEHICLE_FILLABLE_FIELDS as readonly string[]).includes(k) && (current as Record<string, unknown>)[k] == null;
+    const needsReview = current.status === 'VERIFIED' && changed.some((k) => (VEHICLE_VERIFIED_FIELDS as readonly string[]).includes(k) && !completed(k));
 
     try {
       return await this.prisma.$transaction(async (tx) => {

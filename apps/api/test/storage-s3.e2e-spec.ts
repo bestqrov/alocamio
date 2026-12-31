@@ -90,7 +90,7 @@ describe('Phase 8 — S3-compatible storage (integration)', () => {
         pickupCityId: cities.find((x) => x.slug === 'casablanca')!.id,
         dropoffCityId: cities.find((x) => x.slug === 'rabat')!.id,
         pickupDate: inDays(2),
-        items: [{ category: 'PARCELS', description: 'Cartons', quantity: 3, quantityUnit: 'BOX', weightKg: 60 }],
+        items: [{ category: 'PARCELS', description: 'Cartons', quantity: 3, quantityUnit: 'BOX', weightKg: 60, lengthCm: 60, widthCm: 50, heightCm: 40 }],
       })
       .expect(201);
     const jpeg = await sharp({ create: { width: 80, height: 60, channels: 3, background: '#3a6' } }).jpeg().toBuffer();

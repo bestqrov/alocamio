@@ -33,7 +33,7 @@ describe('Planned trips and vehicles free now (integration)', () => {
   async function carrier(vehicle: object = {}) {
     const s = await signUp(app, { role: 'CARRIER' });
     await s.c.put('/api/v1/carrier/profile', { baseCity: 'Agadir', displayName: `Dispo ${nextId().slice(0, 4)}` }).expect(200);
-    const v = await s.c.post('/api/v1/vehicles', { category: 'TRUCK', plateNumber: plate(), maxWeightKg: 3000, ...vehicle }).expect(201);
+    const v = await s.c.post('/api/v1/vehicles', { category: 'TRUCK', plateNumber: plate(), maxWeightKg: 3000, bodyType: 'BOX', cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230, ...vehicle }).expect(201);
     await prisma.carrierProfile.update({ where: { userId: s.id }, data: { status: 'VERIFIED' } });
     await prisma.vehicle.update({ where: { id: v.body.id }, data: { status: 'VERIFIED' } });
     return { ...s, vehicleId: v.body.id as string };
@@ -41,7 +41,7 @@ describe('Planned trips and vehicles free now (integration)', () => {
 
   async function request(from: string, to: string, weightKg = 400, extra: object = {}) {
     const s = await signUp(app);
-    const items = [{ category: 'FURNITURE', description: 'Meubles', quantity: 1, quantityUnit: 'PIECE', weightKg }];
+    const items = [{ category: 'FURNITURE', description: 'Meubles', quantity: 1, quantityUnit: 'PIECE', weightKg, lengthCm: 60, widthCm: 50, heightCm: 40 }];
     const r = await s.c.post('/api/v1/requests', { pickupCityId: city[from], dropoffCityId: city[to], pickupDate: inDays(0), flexibleDays: 0, items, ...extra }).expect(201);
     await s.c.post(`/api/v1/requests/${r.body.id}/publish`, { confirmed: true }).expect(200);
     await notifier.idle();

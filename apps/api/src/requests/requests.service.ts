@@ -97,6 +97,7 @@ function asDraft(r: FullRequest): Partial<RequestDraft> {
     pickupCityId: r.pickupCityId,
     dropoffCityId: r.dropoffCityId,
     pickupDate: fromDate(r.pickupDate),
+    preferredVehicleCategory: r.preferredVehicleCategory,
     needsLoading: r.needsLoading,
     needsUnloading: r.needsUnloading,
     loadingBy: r.loadingBy,

@@ -27,7 +27,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
     await app.close();
   });
 
-  const item = (weightKg: number, extra: object = {}) => ({ category: 'FURNITURE', description: 'Armoire', quantity: 1, quantityUnit: 'PIECE', weightKg, ...extra });
+  const item = (weightKg: number, extra: object = {}) => ({ category: 'FURNITURE', description: 'Armoire', quantity: 1, quantityUnit: 'PIECE', weightKg, lengthCm: 60, widthCm: 50, heightCm: 40, ...extra });
 
   async function publishedRequest(extra: object = {}) {
     const s = await signUp(app);
@@ -41,7 +41,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
   async function verifiedCarrier(vehicle: object = {}) {
     const s = await signUp(app, { role: 'CARRIER' });
     await s.c.put('/api/v1/carrier/profile', { baseCity: 'Agadir', displayName: `Transport ${nextId().slice(0, 4)}`, whatsappPhone: '0661112233' }).expect(200);
-    const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, ...vehicle }).expect(201);
+    const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230, ...vehicle }).expect(201);
     await prisma.carrierProfile.update({ where: { userId: s.id }, data: { status: 'VERIFIED' } });
     await prisma.vehicle.update({ where: { id: v.body.id }, data: { status: 'VERIFIED' } });
     return { ...s, vehicleId: v.body.id as string };
@@ -73,7 +73,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
 
     it('needs a verified vehicle', async () => {
       const s = await signUp(app, { role: 'CARRIER' });
-      const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500 }).expect(201);
+      const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230 }).expect(201);
       await s.c.post('/api/v1/trips', { vehicleId: v.body.id, originCityId: agadir, destinationCityId: casa, departureDate: inDays(2), capacityKg: 500 }).expect(409);
     });
   });
@@ -144,11 +144,11 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
       await offer(customer.c, customer.requestId, small.vehicleId, 900).expect(404);
 
       const unverified = await signUp(app, { role: 'CARRIER' });
-      const v = await unverified.c.post('/api/v1/vehicles', { category: 'TRUCK', plateNumber: plate(), maxWeightKg: 8000 }).expect(201);
+      const v = await unverified.c.post('/api/v1/vehicles', { category: 'TRUCK', plateNumber: plate(), maxWeightKg: 8000, bodyType: 'BOX', cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230 }).expect(201);
       await offer(unverified.c, customer.requestId, v.body.id, 900).expect(409);
 
       await customer.c.post(`/api/v1/requests/${customer.requestId}/cancel`, { reason: 'Plus besoin' }).expect(200);
-      const big = await verifiedCarrier({ category: 'TRUCK', maxWeightKg: 8000 });
+      const big = await verifiedCarrier({ category: 'TRUCK', bodyType: 'BOX', maxWeightKg: 8000 });
       await offer(big.c, customer.requestId, big.vehicleId, 900).expect(409);
     });
 
@@ -325,7 +325,7 @@ describe('Phase 4 — trips, offers, bookings (integration)', () => {
       const customer = await publishedRequest();
       const owner = await signUp(app);
       const company = await owner.c.post('/api/v1/companies', { legalName: `Trans ${nextId()}`, city: 'Agadir', phone: '0528000000' }).expect(201);
-      const v = await owner.c.post('/api/v1/vehicles', { companyId: company.body.id, category: 'CAMIONNETTE', plateNumber: plate(), maxWeightKg: 3500 }).expect(201);
+      const v = await owner.c.post('/api/v1/vehicles', { companyId: company.body.id, category: 'CAMIONNETTE', plateNumber: plate(), maxWeightKg: 3500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230 }).expect(201);
       await prisma.vehicle.update({ where: { id: v.body.id }, data: { status: 'VERIFIED' } });
       await prisma.company.update({ where: { id: company.body.id }, data: { status: 'VERIFIED' } });
 

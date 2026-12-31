@@ -30,8 +30,10 @@ test('an item longer than the box does not fit; rotation is allowed', () => {
   assert.equal(cargoFit(van, { items: [{ ...sofa, lengthCm: 160, widthCm: 290, heightCm: 100 }] }).fits, true);
 });
 
-test('unknown vehicle box is noted, not assumed to fit or fail', () => {
-  const r = cargoFit({ ...van, cargoLengthCm: null }, { items: [sofa] });
+test('measured cargo is never matched with a vehicle of unknown size', () => {
+  assert.deepEqual(cargoFit({ ...van, cargoLengthCm: null }, { items: [sofa] }).problems, ['vehicle_dimensions_missing']);
+  // Unmeasured cargo (bags, older requests) still can be, with a warning.
+  const r = cargoFit({ ...van, cargoLengthCm: null }, { items: [{ category: 'FURNITURE', quantityUnit: 'PIECE', weightKg: 80, requiresRefrigeration: false }] });
   assert.equal(r.fits, true);
   assert.ok(r.notes.includes('dimensions_unverified'));
 });

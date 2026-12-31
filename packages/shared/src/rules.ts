@@ -1,5 +1,15 @@
 // Zod-free business rules, safe to import in the browser via "@alocamio/shared/rules".
-import { VEHICLE_CATEGORY_TYPICAL_MAX_KG, type ServiceType, type VehicleCategory, type VehicleDocumentType } from './constants';
+import {
+  BODY_REQUIRED_CATEGORIES,
+  BULKY_CARGO_CATEGORIES,
+  DOCUMENT_REMINDER_DAYS,
+  LIGHT_LOAD_MAX_KG,
+  VEHICLE_CATEGORY_TYPICAL_BOX_CM,
+  VEHICLE_CATEGORY_TYPICAL_MAX_KG,
+  type ServiceType,
+  type VehicleCategory,
+  type VehicleDocumentType,
+} from './constants';
 import type { RequestDraft } from './requests';
 
 export type PublishProblem =
@@ -8,8 +18,21 @@ export type PublishProblem =
   | 'pickup_date_required'
   | 'pickup_date_in_past'
   | 'items_required'
+  | 'dimensions_required'
   | 'restricted_goods_not_supported'
   | 'loading_responsibility_required';
+
+const includes = (list: readonly string[], x: string | null | undefined): boolean => x != null && list.includes(x);
+
+/**
+ * Must the customer give the size of one piece? Yes when the load needs more than a motorcycle, or is typically large.
+ * Never for bags and loose goods, nor for a house move, where the size of one piece says nothing.
+ */
+export function needsDimensions(item: { category: string; quantityUnit: string }, load: { totalWeightKg: number; preferredVehicleCategory?: string | null }): boolean {
+  if (item.category === 'MOVING' || item.quantityUnit === 'BAG' || item.quantityUnit === 'OTHER') return false;
+  if (includes(BULKY_CARGO_CATEGORIES, item.category)) return true;
+  return load.totalWeightKg > LIGHT_LOAD_MAX_KG || (!!load.preferredVehicleCategory && load.preferredVehicleCategory !== 'MOTORCYCLE');
+}
 
 /** What still prevents publishing. `today` is the Morocco-local date (YYYY-MM-DD). Empty = publishable. */
 export function publishProblems(d: Partial<RequestDraft>, today: string): PublishProblem[] {
@@ -19,6 +42,10 @@ export function publishProblems(d: Partial<RequestDraft>, today: string): Publis
   if (!d.pickupDate) p.push('pickup_date_required');
   else if (d.pickupDate < today) p.push('pickup_date_in_past');
   if (!d.items || d.items.length === 0) p.push('items_required');
+  else {
+    const load = { totalWeightKg: d.items.reduce((s, i) => s + (Number(i.weightKg) || 0), 0), preferredVehicleCategory: d.preferredVehicleCategory };
+    if (d.items.some((i) => needsDimensions(i, load) && !sortedDims(i.lengthCm, i.widthCm, i.heightCm))) p.push('dimensions_required');
+  }
   if (d.declaresRestrictedGoods) p.push('restricted_goods_not_supported');
   if ((d.needsLoading || d.needsUnloading) && !d.loadingBy) p.push('loading_responsibility_required');
   return p;
@@ -46,6 +73,7 @@ export interface FitVehicle {
   status: string;
   category: string;
   maxWeightKg: number;
+  bodyType?: string | null;
   cargoLengthCm?: number | null;
   cargoWidthCm?: number | null;
   cargoHeightCm?: number | null;
@@ -55,6 +83,8 @@ export interface FitVehicle {
 }
 
 export interface FitItem {
+  category?: string;
+  quantityUnit?: string;
   /** Total weight of the line. */
   weightKg: number;
   /** Number of pieces; the dimensions below are those of one piece. */
@@ -80,9 +110,11 @@ export type FitProblem =
   | 'temperature_conflict'
   | 'item_too_large'
   | 'over_capacity_volume'
-  | 'category_mismatch';
+  | 'category_mismatch'
+  | 'body_not_suitable'
+  | 'vehicle_dimensions_missing';
 
-export type FitNote = 'weight_within_capacity' | 'refrigerated' | 'category_match' | 'category_differs' | 'dimensions_fit' | 'dimensions_unverified';
+export type FitNote = 'weight_within_capacity' | 'refrigerated' | 'category_match' | 'category_differs' | 'dimensions_fit' | 'dimensions_unverified' | 'body_unverified' | 'open_body';
 
 export interface FitResult {
   fits: boolean;
@@ -96,6 +128,40 @@ export interface FitResult {
 
 const sortedDims = (l?: number | null, w?: number | null, h?: number | null): number[] | null =>
   l != null && w != null && h != null ? [l, w, h].sort((a, b) => b - a) : null;
+
+const volume = (d: readonly number[]) => d[0]! * d[1]! * d[2]!;
+
+/** Do the measured pieces go in this space? Only certain refusals: a piece is too long, or they are bigger than the space itself. */
+function boxProblem(box: readonly number[], items: readonly Pick<FitItem, 'lengthCm' | 'widthCm' | 'heightCm' | 'quantity'>[]): 'item_too_large' | 'over_capacity_volume' | null {
+  let total = 0;
+  for (const i of items) {
+    const dims = sortedDims(i.lengthCm, i.widthCm, i.heightCm);
+    if (!dims) continue;
+    if (dims.some((v, k) => v > box[k]!)) return 'item_too_large';
+    total += volume(dims) * (i.quantity ?? 1);
+  }
+  return total > volume(box) ? 'over_capacity_volume' : null;
+}
+
+/** Bodies made for certain goods only. The others (closed, curtain-sided, flat, container) take general cargo. */
+const BODY_ONLY_FOR: Partial<Record<string, readonly string[]>> = {
+  TIPPER: ['CONSTRUCTION_MATERIALS', 'AGRICULTURAL', 'FRESH_PRODUCE', 'MACHINERY', 'OTHER'],
+  LIVESTOCK: ['CONSTRUCTION_MATERIALS', 'AGRICULTURAL', 'MACHINERY', 'OTHER'],
+  TANKER: ['AGRICULTURAL', 'OTHER'],
+};
+/** Rain, sun or dust damages these: worth a word when the vehicle is open. */
+const NEEDS_COVER = ['MOVING', 'FURNITURE', 'APPLIANCES', 'FOOD_DRY', 'FRESH_PRODUCE', 'PARCELS', 'TEXTILES'];
+
+function bodySuits(v: FitVehicle, item: FitItem, preferred: string | null | undefined): boolean {
+  if (!item.category) return true;
+  if (v.category === 'MOTORCYCLE') return item.category !== 'MOVING';
+  // A tanker only takes loose goods, never pieces, boxes or pallets.
+  if (v.bodyType === 'TANKER' && item.quantityUnit !== 'OTHER') return false;
+  // Special equipment we know nothing about: only for who asks for it, or for cargo it may be made for.
+  if (v.category === 'SPECIALIZED_TRUCK' && (!v.bodyType || v.bodyType === 'OTHER')) return preferred === 'SPECIALIZED_TRUCK' || item.category === 'MACHINERY' || item.category === 'OTHER';
+  const only = v.bodyType ? BODY_ONLY_FOR[v.bodyType] : undefined;
+  return !only || only.includes(item.category);
+}
 
 export function cargoFit(vehicle: FitVehicle, load: FitLoad): FitResult {
   const problems: FitProblem[] = [];
@@ -129,18 +195,22 @@ export function cargoFit(vehicle: FitVehicle, load: FitLoad): FitResult {
   }
 
   const box = sortedDims(vehicle.cargoLengthCm, vehicle.cargoWidthCm, vehicle.cargoHeightCm);
-  const volume = (d: number[]) => d[0]! * d[1]! * d[2]!;
-  const measured = load.items.flatMap((i) => {
-    const dims = sortedDims(i.lengthCm, i.widthCm, i.heightCm);
-    return dims ? [{ dims, quantity: i.quantity ?? 1 }] : [];
-  });
+  const measured = load.items.filter((i) => sortedDims(i.lengthCm, i.widthCm, i.heightCm));
+  // Sizes we were not given, where they matter. A bag has none worth asking.
+  const unmeasured = load.items.some((i) => i.category && i.quantityUnit !== 'BAG' && !measured.includes(i));
   if (measured.length) {
-    if (!box) notes.push('dimensions_unverified');
-    else if (measured.some((m) => m.dims.some((v, k) => v > box[k]!))) problems.push('item_too_large');
-    // Only a certain "no": the pieces take more room than the whole cargo space, before any packing loss.
-    else if (measured.reduce((s, m) => s + volume(m.dims) * m.quantity, 0) > volume(box)) problems.push('over_capacity_volume');
-    else notes.push('dimensions_fit');
-  }
+    // Few motorcycles have a declared box: the usual one stands in for it.
+    const space = box ?? (vehicle.category === 'MOTORCYCLE' ? VEHICLE_CATEGORY_TYPICAL_BOX_CM.MOTORCYCLE : null);
+    const problem = space && boxProblem(space, measured);
+    if (!space) problems.push('vehicle_dimensions_missing');
+    else if (problem) problems.push(problem);
+    else notes.push(unmeasured ? 'dimensions_unverified' : 'dimensions_fit');
+  } else if (unmeasured) notes.push('dimensions_unverified');
+
+  if (load.items.some((i) => !bodySuits(vehicle, i, load.preferredVehicleCategory))) problems.push('body_not_suitable');
+  else if (!vehicle.bodyType && includes(BODY_REQUIRED_CATEGORIES, vehicle.category)) notes.push('body_unverified');
+  const open = vehicle.bodyType === 'FLATBED' || vehicle.bodyType === 'TIPPER' || (vehicle.category === 'PICKUP' && !vehicle.bodyType);
+  if (open && load.items.some((i) => includes(NEEDS_COVER, i.category))) notes.push('open_body');
 
   // The preferred class is a wish, not a filter, except where it says what the cargo needs: cold, or special equipment.
   const preferred = load.preferredVehicleCategory;
@@ -191,24 +261,68 @@ export function datesOverlap(a: string, aFlex: number, b: string, bFlex: number)
   return Math.abs(day(a) - day(b)) <= aFlex + bFlex;
 }
 
-export type TripProblem = 'trip_not_open' | 'trip_capacity_exceeded' | 'trip_category_not_accepted' | 'trip_date_mismatch';
+export type TripProblem = 'trip_not_open' | 'trip_capacity_exceeded' | 'trip_category_not_accepted' | 'trip_date_mismatch' | 'trip_time_mismatch';
 
 export interface TripLike {
   status: string;
   departureDate: string;
   flexibleDays: number;
+  departureTimeFrom?: string | null;
+  departureTimeTo?: string | null;
   capacityKg: number;
   reservedKg: number;
   acceptedCategories: readonly string[];
 }
 
+export interface TimedLoad {
+  pickupDate: string;
+  flexibleDays: number;
+  /** Hours (HH:MM) between which the cargo can be loaded. */
+  pickupTimeFrom?: string | null;
+  pickupTimeTo?: string | null;
+}
+
+const DAY_MIN = 1440;
+const minutes = (hhmm: string | null | undefined, otherwise: number): number => (hhmm ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) : otherwise);
+const loadWindow = (l: TimedLoad) => ({ from: minutes(l.pickupTimeFrom, 0), to: minutes(l.pickupTimeTo, DAY_MIN - 1) });
+/** A pickup this close to the origin is loaded before leaving. */
+const AT_ORIGIN_KM = 30;
+
+/**
+ * True only when loading is certainly impossible: at the origin, the cargo is ready after the last departure; on the way,
+ * the vehicle passes while loading is closed. The passing time is a wide range: from 100 km/h in a straight line to
+ * 20 km/h with a two-hour stop.
+ */
+function missesLoading(trip: TripLike, load: TimedLoad & { kmFromOrigin?: number | null }): boolean {
+  if (!load.pickupTimeFrom && !load.pickupTimeTo) return false;
+  const window = loadWindow(load);
+  const leavesFrom = minutes(trip.departureTimeFrom, 0);
+  const leavesTo = minutes(trip.departureTimeTo, DAY_MIN - 1);
+  const km = load.kmFromOrigin ?? 0;
+  const [tripDay, loadDay] = [day(trip.departureDate), day(load.pickupDate)];
+  for (let d = tripDay - trip.flexibleDays; d <= tripDay + trip.flexibleDays; d++) {
+    for (let e = loadDay - load.flexibleDays; e <= loadDay + load.flexibleDays; e++) {
+      if (km <= AT_ORIGIN_KM) {
+        // Loaded the same day before leaving, or the day before.
+        if (e === d - 1 || (e === d && window.from <= leavesTo)) return false;
+      } else {
+        const earliest = d * DAY_MIN + leavesFrom + (km / 100) * 60;
+        const latest = d * DAY_MIN + leavesTo + (km / 20) * 60 + 120;
+        if (e * DAY_MIN + window.from <= latest && e * DAY_MIN + window.to >= earliest) return false;
+      }
+    }
+  }
+  return true;
+}
+
 /** Can this load ride on this trip? Route closeness is checked separately (Phase 5 matching). */
-export function tripProblems(trip: TripLike, load: { pickupDate: string; flexibleDays: number; totalWeightKg: number; categories: readonly string[] }): TripProblem[] {
+export function tripProblems(trip: TripLike, load: TimedLoad & { totalWeightKg: number; categories: readonly string[]; kmFromOrigin?: number | null }): TripProblem[] {
   const p: TripProblem[] = [];
   if (trip.status !== 'OPEN') p.push('trip_not_open');
   if (trip.reservedKg + load.totalWeightKg > trip.capacityKg) p.push('trip_capacity_exceeded');
   if (trip.acceptedCategories.length && load.categories.some((c) => !trip.acceptedCategories.includes(c))) p.push('trip_category_not_accepted');
   if (!datesOverlap(trip.departureDate, trip.flexibleDays, load.pickupDate, load.flexibleDays)) p.push('trip_date_mismatch');
+  else if (missesLoading(trip, load)) p.push('trip_time_mismatch');
   return p;
 }
 
@@ -233,7 +347,7 @@ export function peakLoad(loads: readonly RouteLoad[], from = 0, to = 1): number 
   return Math.max(...points.map((x) => known.reduce((sum, l) => sum + (l.from <= x && x < l.to ? l.kg : 0), 0)));
 }
 
-export type AvailabilityProblem = 'availability_not_active' | 'availability_capacity_exceeded' | 'availability_category_not_accepted' | 'availability_date_mismatch';
+export type AvailabilityProblem = 'availability_not_active' | 'availability_capacity_exceeded' | 'availability_category_not_accepted' | 'availability_date_mismatch' | 'availability_time_mismatch';
 
 export interface AvailabilityLike {
   status: string;
@@ -245,14 +359,24 @@ export interface AvailabilityLike {
 }
 
 /** Can this load go on a vehicle announced as free? Distance and route are checked separately (matching). */
-export function availabilityProblems(a: AvailabilityLike, load: { pickupDate: string; flexibleDays: number; totalWeightKg: number; categories: readonly string[] }, now = new Date()): AvailabilityProblem[] {
+export function availabilityProblems(a: AvailabilityLike, load: TimedLoad & { totalWeightKg: number; categories: readonly string[] }, now = new Date()): AvailabilityProblem[] {
   const p: AvailabilityProblem[] = [];
   if (a.status !== 'ACTIVE' || a.availableUntil <= now) p.push('availability_not_active');
   if (a.reservedKg + load.totalWeightKg > a.capacityKg) p.push('availability_capacity_exceeded');
   if (a.acceptedCategories.length && load.categories.some((c) => !a.acceptedCategories.includes(c))) p.push('availability_category_not_accepted');
-  const first = day(moroccoToday(a.availableFrom > now ? a.availableFrom : now));
+  const start = a.availableFrom > now ? a.availableFrom : now;
+  const first = day(moroccoToday(start));
   const pickup = day(load.pickupDate);
   if (pickup + load.flexibleDays < first || pickup - load.flexibleDays > day(moroccoToday(a.availableUntil))) p.push('availability_date_mismatch');
+  else {
+    // At least one possible day must have loading hours while the vehicle is free.
+    const at = (d: Date) => day(moroccoToday(d)) * DAY_MIN + minutes(moroccoTime(d), 0);
+    const window = loadWindow(load);
+    const [freeFrom, freeUntil] = [at(start), at(a.availableUntil)];
+    let possible = false;
+    for (let e = pickup - load.flexibleDays; e <= pickup + load.flexibleDays; e++) possible ||= e * DAY_MIN + window.from <= freeUntil && e * DAY_MIN + window.to >= freeFrom;
+    if (!possible) p.push('availability_time_mismatch');
+  }
   return p;
 }
 
@@ -306,11 +430,20 @@ export interface PricingConfig {
   urgentWithinHours: number;
 }
 
+/** What choosing a vehicle class needs to know about a line of cargo. */
+export interface SizedItem {
+  category: string;
+  quantity?: number;
+  lengthCm?: number | null;
+  widthCm?: number | null;
+  heightCm?: number | null;
+}
+
 export interface PriceInput {
   distanceKm: number | null;
   preferredVehicleCategory: string | null;
   totalWeightKg: number;
-  items: readonly { category: string; fragile: boolean; requiresRefrigeration: boolean; specialHandling?: string | null }[];
+  items: readonly (SizedItem & { fragile: boolean; requiresRefrigeration: boolean; specialHandling?: string | null })[];
   needsLoading: boolean;
   needsUnloading: boolean;
   loadingBy: string | null;
@@ -337,8 +470,14 @@ const CITY_ONLY: readonly string[] = ['MOTORCYCLE', 'TRIPORTEUR'];
 /** Classes to suggest, smallest first. Motorcycles and triporteurs are never suggested between cities. */
 export const suggestOrder = (service?: ServiceType | null): readonly VehicleCategory[] => (service === 'INTERCITY' ? SUGGEST_ORDER.filter((c) => !CITY_ONLY.includes(c)) : SUGGEST_ORDER);
 
-export function suggestVehicle(totalWeightKg: number, service?: ServiceType | null): VehicleCategory | undefined {
-  return totalWeightKg > 0 ? suggestOrder(service).find((c) => VEHICLE_CATEGORY_TYPICAL_MAX_KG[c] >= totalWeightKg) : undefined;
+/** Does the cargo usually go in this class? A large object of unknown size, or a house move, never goes by motorcycle. */
+function classHolds(c: VehicleCategory, items: readonly SizedItem[]): boolean {
+  if (c === 'MOTORCYCLE' && items.some((i) => i.category === 'MOVING' || (includes(BULKY_CARGO_CATEGORIES, i.category) && !sortedDims(i.lengthCm, i.widthCm, i.heightCm)))) return false;
+  return !boxProblem(VEHICLE_CATEGORY_TYPICAL_BOX_CM[c], items);
+}
+
+export function suggestVehicle(totalWeightKg: number, service?: ServiceType | null, items: readonly SizedItem[] = []): VehicleCategory | undefined {
+  return totalWeightKg > 0 ? suggestOrder(service).find((c) => VEHICLE_CATEGORY_TYPICAL_MAX_KG[c] >= totalWeightKg && classHolds(c, items)) : undefined;
 }
 
 const pct = (v: number, p: number) => Math.round((v * (100 + p)) / 100);
@@ -358,9 +497,9 @@ export function estimatePrice(
   let category = input.preferredVehicleCategory;
   const suggested = !category;
   if (!category) {
-    // Smallest class that can carry the weight and that the admin has priced.
-    const fitting = cold ? ['REFRIGERATED_TRUCK'] : suggestOrder(input.serviceType);
-    const candidates = fitting.filter((c) => (typicalMaxKg[c] ?? 0) >= input.totalWeightKg);
+    // Smallest class that can carry the weight and the size and that the admin has priced.
+    const fitting: readonly VehicleCategory[] = cold ? ['REFRIGERATED_TRUCK'] : suggestOrder(input.serviceType);
+    const candidates = fitting.filter((c) => (typicalMaxKg[c] ?? 0) >= input.totalWeightKg && classHolds(c, input.items));
     if (!candidates.length) return { available: false, reason: 'no_vehicle_class' };
     category = candidates.find((c) => config.categories[c]) ?? null;
     if (!category) return { available: false, reason: 'category_not_priced' };
@@ -480,4 +619,19 @@ export function vehicleDocumentPlan(v: { category: string; grossWeightKg?: numbe
   if (v.grossWeightKg != null ? v.grossWeightKg > 3500 : heavy) plan.push({ type: 'TRANSPORT_AUTHORIZATION', need: 'to_confirm' });
   if (v.refrigerated) plan.push({ type: 'SANITARY_APPROVAL', need: 'to_confirm' });
   return plan;
+}
+
+/** Where a document stands on a given day (YYYY-MM-DD). It is valid through its last day. */
+export function documentExpiry(expiresOn: string | null | undefined, today: string): 'expired' | 'soon' | null {
+  if (!expiresOn) return null;
+  if (expiresOn < today) return 'expired';
+  return day(expiresOn) - day(today) <= DOCUMENT_REMINDER_DAYS ? 'soon' : null;
+}
+
+/** A tanker has no box to measure, and few motorcycles do. */
+export const needsCargoBox = (v: { category?: string; bodyType?: string | null }): boolean => v.category !== 'MOTORCYCLE' && v.bodyType !== 'TANKER';
+
+/** Verified vehicles registered before sizes were required: they miss every measured load until the carrier adds them. */
+export function vehicleMissing(v: { category: string; bodyType?: string | null; cargoLengthCm?: number | null; cargoWidthCm?: number | null; cargoHeightCm?: number | null }): { box: boolean; body: boolean } {
+  return { box: needsCargoBox(v) && !sortedDims(v.cargoLengthCm, v.cargoWidthCm, v.cargoHeightCm), body: !v.bodyType && includes(BODY_REQUIRED_CATEGORIES, v.category) };
 }

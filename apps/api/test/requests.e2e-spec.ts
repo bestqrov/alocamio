@@ -62,7 +62,7 @@ describe('Phase 3 — cargo & requests (integration)', () => {
   });
 
   const sofa = { category: 'FURNITURE', description: 'Canapé 3 places', quantity: 1, quantityUnit: 'PIECE', weightKg: 80, lengthCm: 220, widthCm: 90, heightCm: 85, fragile: true };
-  const fridgeItem = { category: 'APPLIANCES', description: 'Réfrigérateur', quantity: 1, quantityUnit: 'PIECE', weightKg: 70 };
+  const fridgeItem = { category: 'APPLIANCES', description: 'Réfrigérateur', quantity: 1, quantityUnit: 'PIECE', weightKg: 70, lengthCm: 60, widthCm: 65, heightCm: 180 };
 
   const completeDraft = (extra: object = {}) => ({
     pickupCityId: marrakech,
@@ -306,9 +306,9 @@ describe('Phase 3 — cargo & requests (integration)', () => {
 
     it('spec test 4: cargo over the vehicle capacity is not offered to that carrier', async () => {
       const { c } = await customer();
-      const heavy = await published(c, { items: [{ ...sofa, description: 'Palettes carrelage', category: 'CONSTRUCTION_MATERIALS', weightKg: 2000, lengthCm: null, widthCm: null, heightCm: null }] });
+      const heavy = await published(c, { items: [{ ...sofa, description: 'Palettes carrelage', category: 'CONSTRUCTION_MATERIALS', quantityUnit: 'BAG', weightKg: 2000, lengthCm: null, widthCm: null, heightCm: null }] });
       const small = await verifiedCarrier({ maxWeightKg: 1500 });
-      const big = await verifiedCarrier({ category: 'TRUCK', maxWeightKg: 8000, cargoLengthCm: 600, cargoWidthCm: 240, cargoHeightCm: 240 });
+      const big = await verifiedCarrier({ category: 'TRUCK', bodyType: 'BOX', maxWeightKg: 8000, cargoLengthCm: 600, cargoWidthCm: 240, cargoHeightCm: 240 });
 
       const smallFeed = await small.c.get('/api/v1/requests/available?pageSize=100').expect(200);
       expect(smallFeed.body.items.map((x: { id: string }) => x.id)).not.toContain(heavy);
@@ -335,7 +335,7 @@ describe('Phase 3 — cargo & requests (integration)', () => {
 
       const unverified = await signUp(app, { role: 'CARRIER' });
       await unverified.c.put('/api/v1/carrier/profile', { baseCity: 'Agadir' }).expect(200);
-      await unverified.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500 }).expect(201);
+      await unverified.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230 }).expect(201);
       const none = await unverified.c.get('/api/v1/requests/available').expect(200);
       expect(none.body).toMatchObject({ eligible: false, items: [] });
 
@@ -357,7 +357,7 @@ describe('Phase 3 — cargo & requests (integration)', () => {
       const id = await published(c);
       const owner = await signUp(app);
       const company = await owner.c.post('/api/v1/companies', { legalName: `Trans ${nextId()}`, city: 'Agadir', phone: '0522000000' }).expect(201);
-      const v = await owner.c.post('/api/v1/vehicles', { companyId: company.body.id, category: 'CAMIONNETTE', plateNumber: plate(), maxWeightKg: 3500 }).expect(201);
+      const v = await owner.c.post('/api/v1/vehicles', { companyId: company.body.id, category: 'CAMIONNETTE', plateNumber: plate(), maxWeightKg: 3500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230 }).expect(201);
       await prisma.vehicle.update({ where: { id: v.body.id }, data: { status: 'VERIFIED' } });
       expect((await owner.c.get('/api/v1/requests/available').expect(200)).body.eligible).toBe(false); // company not verified yet
       await prisma.company.update({ where: { id: company.body.id }, data: { status: 'VERIFIED' } });

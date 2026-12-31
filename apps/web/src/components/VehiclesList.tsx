@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { vehicleMissing } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import type { Page, Vehicle } from '@/lib/types';
@@ -27,6 +28,7 @@ export function VehiclesList({ locale, t }: { locale: Locale; t: Dictionary }) {
                 <span className="muted" dir="ltr"> {v.plateNumber}</span>
               </span>
               <span className="muted">{v.maxWeightKg.toLocaleString(locale === 'ar' ? 'ar-MA' : 'fr-MA')} kg</span>
+              {(vehicleMissing(v).box || vehicleMissing(v).body) && <span className="badge pending">{t.vehicles.missingShort}</span>}
               <span className={`badge ${v.status.toLowerCase()}`}>{t.vehicleStatus[v.status]}</span>
             </Link>
           </li>

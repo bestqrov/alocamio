@@ -24,7 +24,7 @@ describe('Phase 7 — delivery, disputes, ratings, admin (integration)', () => {
     await app.close();
   });
 
-  const item = (weightKg: number) => ({ category: 'FURNITURE', description: 'Salon marocain', quantity: 1, quantityUnit: 'PIECE', weightKg });
+  const item = (weightKg: number) => ({ category: 'FURNITURE', description: 'Salon marocain', quantity: 1, quantityUnit: 'PIECE', weightKg, lengthCm: 60, widthCm: 50, heightCm: 40 });
 
   async function publishedRequest(weightKg = 400) {
     const s = await signUp(app);
@@ -38,7 +38,7 @@ describe('Phase 7 — delivery, disputes, ratings, admin (integration)', () => {
   async function verifiedCarrier() {
     const s = await signUp(app, { role: 'CARRIER' });
     await s.c.put('/api/v1/carrier/profile', { baseCity: 'Casablanca', displayName: `Livraison ${nextId().slice(0, 4)}` }).expect(200);
-    const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500 }).expect(201);
+    const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230 }).expect(201);
     await prisma.carrierProfile.update({ where: { userId: s.id }, data: { status: 'VERIFIED' } });
     await prisma.vehicle.update({ where: { id: v.body.id }, data: { status: 'VERIFIED' } });
     return { ...s, vehicleId: v.body.id as string };
@@ -212,7 +212,7 @@ describe('Phase 7 — delivery, disputes, ratings, admin (integration)', () => {
     const owner = await signUp(app);
     const company = (await owner.c.post('/api/v1/companies', { legalName: `Atlas Fret ${nextId().slice(0, 4)}`, city: 'Casablanca', phone: '0522 11 22 33' }).expect(201)).body;
     await prisma.company.update({ where: { id: company.id }, data: { status: 'VERIFIED' } });
-    const v = (await owner.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, companyId: company.id }).expect(201)).body;
+    const v = (await owner.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230, companyId: company.id }).expect(201)).body;
     await prisma.vehicle.update({ where: { id: v.id }, data: { status: 'VERIFIED' } });
     const driver = await signUp(app);
     await owner.c.post(`/api/v1/companies/${company.id}/members`, { identifier: driver.phone, role: 'DRIVER' }).expect(201);

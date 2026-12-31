@@ -38,7 +38,7 @@ describe('Phase 5 — pricing & matching (integration)', () => {
     await app.close();
   });
 
-  const item = (weightKg: number, extra: object = {}) => ({ category: 'FURNITURE', description: 'Meubles', quantity: 1, quantityUnit: 'PIECE', weightKg, ...extra });
+  const item = (weightKg: number, extra: object = {}) => ({ category: 'FURNITURE', description: 'Meubles', quantity: 1, quantityUnit: 'PIECE', weightKg, lengthCm: 60, widthCm: 50, heightCm: 40, ...extra });
 
   async function request(from: string, to: string, extra: object = {}, publish = true) {
     const s = await signUp(app);
@@ -50,7 +50,7 @@ describe('Phase 5 — pricing & matching (integration)', () => {
   async function verifiedCarrier(vehicle: object = {}) {
     const s = await signUp(app, { role: 'CARRIER' });
     await s.c.put('/api/v1/carrier/profile', { baseCity: 'Casablanca', displayName: `Retour ${nextId().slice(0, 4)}` }).expect(200);
-    const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, ...vehicle }).expect(201);
+    const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230, ...vehicle }).expect(201);
     await prisma.carrierProfile.update({ where: { userId: s.id }, data: { status: 'VERIFIED' } });
     await prisma.vehicle.update({ where: { id: v.body.id }, data: { status: 'VERIFIED' } });
     return { ...s, vehicleId: v.body.id as string };
@@ -226,7 +226,7 @@ describe('Phase 5 — pricing & matching (integration)', () => {
     it('hides trips of carriers who are not verified', async () => {
       const s = await signUp(app, { role: 'CARRIER' });
       await s.c.put('/api/v1/carrier/profile', { baseCity: 'Casablanca' }).expect(200);
-      const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500 }).expect(201);
+      const v = await s.c.post('/api/v1/vehicles', { category: 'FOURGON', plateNumber: plate(), maxWeightKg: 1500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230 }).expect(201);
       await prisma.vehicle.update({ where: { id: v.body.id }, data: { status: 'VERIFIED' } });
       await prisma.carrierProfile.update({ where: { userId: s.id }, data: { status: 'VERIFIED' } });
       const trip = await s.c.post('/api/v1/trips', { vehicleId: v.body.id, originCityId: city.marrakech, destinationCityId: city.casablanca, departureDate: inDays(5), capacityKg: 800 }).expect(201);

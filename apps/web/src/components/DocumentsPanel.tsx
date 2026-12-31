@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { DOCUMENT_MAX_BYTES } from '@alocamio/shared/constants';
+import { DOCUMENT_MAX_BYTES, EXPIRING_DOCUMENT_TYPES } from '@alocamio/shared/constants';
+import { documentExpiry, moroccoToday } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
@@ -10,6 +11,12 @@ import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 
 type DocType = keyof Dictionary['docTypes'];
+
+/** Says when a document has ended or ends within 30 days; nothing otherwise. */
+export function ExpiryBadge({ t, expiresOn }: { t: Dictionary; expiresOn: string | null }) {
+  const state = documentExpiry(expiresOn, moroccoToday());
+  return state && <span className={`badge ${state === 'expired' ? 'rejected' : 'pending'}`}>{t.documents[state]}</span>;
+}
 
 /**
  * Lists, uploads, opens and withdraws private documents under `basePath`
@@ -31,6 +38,8 @@ export function DocumentsPanel({
   const docs = useLoad<VehicleDoc[]>(basePath, locale);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [type, setType] = useState<DocType>(types[0]!);
+  const mustExpire = (EXPIRING_DOCUMENT_TYPES as readonly string[]).includes(type);
 
   async function upload(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -45,6 +54,7 @@ export function DocumentsPanel({
     try {
       await api.upload(basePath, f);
       formEl.reset();
+      setType(types[0]!);
       await docs.reload();
     } catch (err) {
       setMessage(errorMessage(t, err));
@@ -82,7 +92,8 @@ export function DocumentsPanel({
           <li key={d.id} className="card row">
             <span>
               <strong>{t.docTypes[d.type as DocType] ?? d.type}</strong>
-              {d.expiresOn && <span className="muted"> · {d.expiresOn}</span>}
+              {d.expiresOn && <span className="muted"> · {d.expiresOn}</span>}{' '}
+              <ExpiryBadge t={t} expiresOn={d.expiresOn} />
             </span>
             <span className={`badge ${d.status.toLowerCase()}`}>{t.docStatus[d.status]}</span>
             <span className="row-actions">
@@ -104,7 +115,7 @@ export function DocumentsPanel({
         <form className="card form" onSubmit={upload}>
           <label>
             {t.documents.type}
-            <select name="type" defaultValue={types[0]}>
+            <select name="type" value={type} onChange={(e) => setType(e.target.value as DocType)}>
               {types.map((dt) => (
                 <option key={dt} value={dt}>
                   {t.docTypes[dt]}
@@ -117,8 +128,9 @@ export function DocumentsPanel({
             <input name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required />
           </label>
           <label>
-            {t.documents.expiresOn} <small>{t.common.optional}</small>
-            <input name="expiresOn" type="date" />
+            {t.documents.expiresOn} {!mustExpire && <small>{t.common.optional}</small>}
+            <input name="expiresOn" type="date" required={mustExpire} />
+            <small className="muted">{t.documents.reminder}</small>
           </label>
           <button className="button primary" type="submit" disabled={busy}>
             {busy ? t.form.working : t.documents.upload}

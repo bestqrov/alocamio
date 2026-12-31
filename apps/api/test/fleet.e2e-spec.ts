@@ -27,7 +27,7 @@ describe('Phase 2 — profiles, companies, vehicles, documents (integration)', (
   const customer = () => signUp(app);
 
   async function addVehicle(c: Client, extra: object = {}) {
-    const res = await c.post('/api/v1/vehicles', { category: 'CAMIONNETTE', plateNumber: plate(), maxWeightKg: 3500, ...extra });
+    const res = await c.post('/api/v1/vehicles', { category: 'CAMIONNETTE', plateNumber: plate(), maxWeightKg: 3500, cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230, ...extra });
     return res;
   }
 

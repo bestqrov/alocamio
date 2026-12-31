@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { VEHICLE_DOCUMENT_TYPES } from '@alocamio/shared/constants';
-import { vehicleDocumentPlan } from '@alocamio/shared/rules';
+import { vehicleDocumentPlan, vehicleMissing } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api, ApiError } from '@/lib/api';
@@ -37,6 +37,7 @@ export function VehicleDetail({ locale, t, id }: { locale: Locale; t: Dictionary
 
   const plan = vehicleDocumentPlan(v);
   const hasTrailer = plan.some((d) => d.type === 'TRAILER_CARTE_GRISE');
+  const missing = vehicleMissing(v);
   const dims = [v.cargoLengthCm, v.cargoWidthCm, v.cargoHeightCm];
 
   return (
@@ -78,6 +79,8 @@ export function VehicleDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           </p>
         )}
         {(v.make || v.model || v.year) && <p className="muted">{[v.make, v.model, v.year].filter(Boolean).join(' · ')}</p>}
+        {!inactive && missing.box && <p className="error">{t.vehicles.missingBox}</p>}
+        {!inactive && missing.body && <p className="error">{t.vehicles.missingBody}</p>}
         {!inactive && (
           <div className="row-actions">
             <button className="button" type="button" onClick={() => setEditing((x) => !x)}>

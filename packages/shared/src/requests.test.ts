@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cargoItemSchema, moroccoToday, publishProblems, requestDraftSchema } from './requests';
 
-const sofa = { category: 'FURNITURE', description: 'Canapé 3 places', quantity: 1, quantityUnit: 'PIECE', weightKg: 80 } as const;
+const sofa = { category: 'FURNITURE', description: 'Canapé 3 places', quantity: 1, quantityUnit: 'PIECE', weightKg: 80, lengthCm: 220, widthCm: 90, heightCm: 85 } as const;
 
 test('cargo weight and dimensions default to "estimate"', () => {
   const item = cargoItemSchema.parse(sofa);

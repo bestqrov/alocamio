@@ -11,9 +11,10 @@ import {
   MAX_FLEXIBLE_DAYS,
   QUANTITY_UNITS,
   VEHICLE_CATEGORIES,
+  VEHICLE_MAX_DIMENSION_CM,
   VEHICLE_MAX_WEIGHT_KG,
 } from '@alocamio/shared/constants';
-import { moroccoToday, publishProblems, serviceTypeOf, suggestVehicle } from '@alocamio/shared/rules';
+import { moroccoToday, needsDimensions, publishProblems, serviceTypeOf, suggestVehicle } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api, ApiError } from '@/lib/api';
@@ -149,13 +150,14 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
   const pickupCity = cityOf(draft?.pickupCityId);
   const service = serviceTypeOf(pickupCity, cityOf(draft?.dropoffCityId), draft?.preferredVehicleCategory);
   const notOpenYet = !!service && !!pickupCity && !pickupCity.services.includes(service);
-  const suggested = suggestVehicle(totalWeight, service);
+  const suggested = suggestVehicle(totalWeight, service, items);
   const problems = draft ? publishProblems({ ...draft, flexibleDays: draft.flexibleDays ?? 0, needsLoading: !!draft.needsLoading, needsUnloading: !!draft.needsUnloading, declaresRestrictedGoods: !!draft.declaresRestrictedGoods, items: items as never }, moroccoToday()) : [];
 
   if (!local || !draft) return message ? <p className="error" role="alert">{message.text}</p> : <p>{t.account.loading}</p>;
 
   const step = local.step;
   const cityName = (c: City) => (locale === 'ar' ? c.nameAr : c.nameFr);
+  const asksSize = (it: Item) => needsDimensions(it, { totalWeightKg: totalWeight, preferredVehicleCategory: draft.preferredVehicleCategory });
   const setItem = (k: number, patch: Partial<Item>) => update({ items: items.map((it, j) => (j === k ? { ...it, ...patch } : it)) });
 
   function locate(which: 'pickup' | 'dropoff') {
@@ -337,15 +339,16 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
               </label>
               <fieldset className="grid3">
                 <legend>
-                  {r.dimensions} <small>{t.common.optional}</small>
+                  {r.dimensions} {!asksSize(it) && <small>{t.common.optional}</small>}
                 </legend>
                 {(['lengthCm', 'widthCm', 'heightCm'] as const).map((d) => (
                   <label key={d}>
                     {r[d === 'lengthCm' ? 'length' : d === 'widthCm' ? 'width' : 'height']}
-                    <input type="number" inputMode="numeric" min={1} value={it[d] ?? ''} onChange={(e) => setItem(k, { [d]: numOrNull(e.target.value) })} />
+                    <input type="number" inputMode="numeric" min={1} max={VEHICLE_MAX_DIMENSION_CM} value={it[d] ?? ''} onChange={(e) => setItem(k, { [d]: numOrNull(e.target.value) })} />
                   </label>
                 ))}
               </fieldset>
+              {asksSize(it) && <small className="muted">{r.dimensionsHint}</small>}
               <label className="choice">
                 <input type="checkbox" checked={it.dimensionsAreEstimate ?? true} onChange={(e) => setItem(k, { dimensionsAreEstimate: e.target.checked })} />
                 {r.dimensionsAreEstimate}

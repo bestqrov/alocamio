@@ -344,6 +344,8 @@ model VehicleDocument {
   sizeBytes       Int                 @map("size_bytes")
   sha256          String              @db.Char(64)
   expiresOn       DateTime?           @map("expires_on") @db.Date
+  /// Reminders already sent about the end date: 0 none, 1 ending soon, 2 ended.
+  expiryNotice    Int                 @default(0) @map("expiry_notice") @db.SmallInt
   status          DocumentStatus      @default(PENDING)
   rejectionReason String?             @map("rejection_reason") @db.VarChar(500)
   reviewedAt      DateTime?           @map("reviewed_at") @db.Timestamptz(3)
@@ -380,6 +382,8 @@ model AccountDocument {
   sizeBytes       Int                 @map("size_bytes")
   sha256          String              @db.Char(64)
   expiresOn       DateTime?           @map("expires_on") @db.Date
+  /// Reminders already sent about the end date: 0 none, 1 ending soon, 2 ended.
+  expiryNotice    Int                 @default(0) @map("expiry_notice") @db.SmallInt
   status          DocumentStatus      @default(PENDING)
   rejectionReason String?             @map("rejection_reason") @db.VarChar(500)
   reviewedAt      DateTime?           @map("reviewed_at") @db.Timestamptz(3)

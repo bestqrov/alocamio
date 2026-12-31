@@ -124,7 +124,7 @@ describe('Phase 6 — voice notes (integration)', () => {
       pickupCityId: city.casablanca,
       dropoffCityId: city.meknes,
       pickupDate: inDays(1),
-      items: [{ category: 'FURNITURE', description: 'Meubles', quantity: 1, quantityUnit: 'PIECE', weightKg: 1000 }],
+      items: [{ category: 'FURNITURE', description: 'Meubles', quantity: 1, quantityUnit: 'PIECE', weightKg: 1000, lengthCm: 60, widthCm: 50, heightCm: 40 }],
     };
     const created = await customer.c.post(`/api/v1/voice/notes/${note.id}/confirm-request`, { confirmed: true, draft }).expect(201);
     expect(created.body.status).toBe('DRAFT');
@@ -171,7 +171,7 @@ describe('Phase 6 — voice notes (integration)', () => {
     const carrier = await signUp(app, { role: 'CARRIER' });
     await carrier.c.post('/api/v1/voice/notes/text', { purpose: 'REQUEST', transcript: 'x' }).expect(403);
     await carrier.c.put('/api/v1/carrier/profile', { baseCity: 'Agadir', displayName: `Voix ${nextId().slice(0, 4)}` }).expect(200);
-    const v = await carrier.c.post('/api/v1/vehicles', { category: 'TRUCK', plateNumber: plate(), maxWeightKg: 8000 }).expect(201);
+    const v = await carrier.c.post('/api/v1/vehicles', { category: 'TRUCK', plateNumber: plate(), maxWeightKg: 8000, bodyType: 'BOX', cargoLengthCm: 600, cargoWidthCm: 230, cargoHeightCm: 230 }).expect(201);
     await prisma.carrierProfile.update({ where: { userId: carrier.id }, data: { status: 'VERIFIED' } });
     await prisma.vehicle.update({ where: { id: v.body.id }, data: { status: 'VERIFIED' } });
 

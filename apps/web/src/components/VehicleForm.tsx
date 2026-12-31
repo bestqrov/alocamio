@@ -2,7 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { TRAILER_CATEGORIES, VEHICLE_BODY_TYPES, VEHICLE_CATEGORIES, VEHICLE_MAX_GROSS_KG, VEHICLE_MAX_WEIGHT_KG, type VehicleCategory } from '@alocamio/shared/constants';
+import { BODY_REQUIRED_CATEGORIES, TRAILER_CATEGORIES, VEHICLE_BODY_TYPES, VEHICLE_CATEGORIES, VEHICLE_MAX_DIMENSION_CM, VEHICLE_MAX_GROSS_KG, VEHICLE_MAX_WEIGHT_KG, type VehicleCategory } from '@alocamio/shared/constants';
+import { needsCargoBox } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
@@ -25,6 +26,9 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
   // Only the fields that make sense for the chosen class are shown and sent.
   const isMoto = category === 'MOTORCYCLE';
   const hasBody = !isMoto && category !== 'TRIPORTEUR';
+  const [bodyType, setBodyType] = useState<string>(vehicle?.bodyType ?? '');
+  const bodyRequired = (BODY_REQUIRED_CATEGORIES as readonly string[]).includes(category);
+  const boxRequired = needsCargoBox({ category, bodyType: hasBody ? bodyType : null });
   const canTow = (TRAILER_CATEGORIES as readonly string[]).includes(category);
   const refrigerated = category === 'REFRIGERATED_TRUCK' || (!isMoto && coldChecked);
   const x = t.vehicleMore;
@@ -108,8 +112,8 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
             <small>{x.grossHint}</small>
           </label>
           <label>
-            {x.body} <small>{t.common.optional}</small>
-            <select name="bodyType" defaultValue={vehicle?.bodyType ?? ''}>
+            {x.body} {!bodyRequired && <small>{t.common.optional}</small>}
+            <select name="bodyType" value={bodyType} onChange={(e) => setBodyType(e.target.value)} required={bodyRequired}>
               <option value="">{x.bodyNone}</option>
               {VEHICLE_BODY_TYPES.map((b) => (
                 <option key={b} value={b}>
@@ -129,21 +133,22 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
       )}
       <fieldset className="grid3">
         <legend>
-          {t.vehicles.dimensions} <small>{t.common.optional}</small>
+          {t.vehicles.dimensions} {!boxRequired && <small>{t.common.optional}</small>}
         </legend>
         <label>
           {t.vehicles.length}
-          <input name="cargoLengthCm" type="number" inputMode="numeric" min={1} defaultValue={vehicle?.cargoLengthCm ?? ''} />
+          <input name="cargoLengthCm" type="number" inputMode="numeric" min={1} max={VEHICLE_MAX_DIMENSION_CM} required={boxRequired} defaultValue={vehicle?.cargoLengthCm ?? ''} />
         </label>
         <label>
           {t.vehicles.width}
-          <input name="cargoWidthCm" type="number" inputMode="numeric" min={1} defaultValue={vehicle?.cargoWidthCm ?? ''} />
+          <input name="cargoWidthCm" type="number" inputMode="numeric" min={1} max={VEHICLE_MAX_DIMENSION_CM} required={boxRequired} defaultValue={vehicle?.cargoWidthCm ?? ''} />
         </label>
         <label>
           {t.vehicles.height}
-          <input name="cargoHeightCm" type="number" inputMode="numeric" min={1} defaultValue={vehicle?.cargoHeightCm ?? ''} />
+          <input name="cargoHeightCm" type="number" inputMode="numeric" min={1} max={VEHICLE_MAX_DIMENSION_CM} required={boxRequired} defaultValue={vehicle?.cargoHeightCm ?? ''} />
         </label>
       </fieldset>
+      {boxRequired && <small className="muted">{t.vehicles.dimensionsHint}</small>}
       {!isMoto && (
         <label className="choice">
           <input type="checkbox" checked={refrigerated} disabled={category === 'REFRIGERATED_TRUCK'} onChange={(e) => setColdChecked(e.target.checked)} />

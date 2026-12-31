@@ -11,6 +11,7 @@ import { ApiError, api } from '@/lib/api';
 import type { AdminBookingRow, AdminDisputeRow, AdminStats, Page, ServiceZone } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
+import { ExpiryBadge } from './DocumentsPanel';
 import { cityLabel } from './RequestsList';
 import { DisputeCard } from './BookingActions';
 import { Icon, type IconName } from './Icon';
@@ -381,11 +382,16 @@ interface VehicleRow {
   grossWeightKg: number | null;
   trailerPlate: string | null;
   status: string;
-  documents: { id: string; type: string; status: string }[];
+  bodyType: keyof Dictionary['vehicleMore']['bodies'] | null;
+  cargoLengthCm: number | null;
+  cargoWidthCm: number | null;
+  cargoHeightCm: number | null;
+  documents: { id: string; type: keyof Dictionary['docTypes']; status: string; expiresOn: string | null }[];
 }
 interface AccountDocRow {
   id: string;
-  type: string;
+  type: keyof Dictionary['docTypes'];
+  expiresOn: string | null;
   status: string;
   userId: string | null;
   companyId: string | null;
@@ -424,7 +430,8 @@ function Verifications({ locale, t }: TabProps) {
               {docs.data.items.map((d) => (
                 <li key={d.id}>
                   <span className="row-main">
-                    <strong>{d.type}</strong>
+                    <strong>{t.docTypes[d.type]}</strong>{' '}
+                    <ExpiryBadge t={t} expiresOn={d.expiresOn?.slice(0, 10) ?? null} />
                     <small className="muted">{d.userId ? a.carriers : a.companies}</small>
                   </span>
                   <span className="row-actions">
@@ -496,6 +503,9 @@ function Verifications({ locale, t }: TabProps) {
                         {t.categories[v.category]} · {v.maxWeightKg} {t.requests.kg}
                         {v.grossWeightKg && ` · ${t.vehicleMore.gross}: ${v.grossWeightKg}`}
                         {v.trailerPlate && ` · ${t.vehicleMore.trailer}: ${v.trailerPlate}`}
+                        {v.bodyType && ` · ${t.vehicleMore.bodies[v.bodyType]}`}
+                        {v.cargoLengthCm && ' · '}
+                        {v.cargoLengthCm && <span dir="ltr">{[v.cargoLengthCm, v.cargoWidthCm, v.cargoHeightCm].map((x) => x ?? '–').join(' × ')} cm</span>}
                       </small>
                     </span>
                     <Decision t={t} busy={busy} onDecide={(body) => run(() => api.post(`/admin/vehicles/${v.id}/review`, body))} />
@@ -505,7 +515,7 @@ function Verifications({ locale, t }: TabProps) {
                     .map((d) => (
                       <div key={d.id} className="rows-line sub">
                         <small>
-                          <Icon name="doc" size={16} /> {d.type}
+                          <Icon name="doc" size={16} /> {t.docTypes[d.type]} <ExpiryBadge t={t} expiresOn={d.expiresOn?.slice(0, 10) ?? null} />
                         </small>
                         <span className="row-actions">
                           <button className="button small" type="button" onClick={() => open(`/vehicles/${v.id}/documents/${d.id}/url`)}>

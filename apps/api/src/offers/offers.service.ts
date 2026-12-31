@@ -4,6 +4,7 @@ import {
   OPEN_REQUEST_STATUSES,
   availabilityProblems,
   cargoFit,
+  geoKm,
   moroccoToday,
   redactContacts,
   tripProblems,
@@ -11,6 +12,7 @@ import {
   type counterOfferSchema,
   type createOfferSchema,
   type reviseOfferSchema,
+  type FitProblem,
 } from '@alocamio/shared';
 import { Prisma, type CargoItem, type City, type Offer, type OfferEvent, type OfferStatus, type RequestStatus, type TransportRequest, type Vehicle } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
@@ -161,19 +163,21 @@ export class OffersService {
     if (!OPEN.includes(r.status) || !lastDay || lastDay < moroccoToday()) throw new ConflictException('request_not_open');
   }
 
-  private assertFits(vehicle: Vehicle, r: RequestWithItems): void {
+  private assertFits(vehicle: Vehicle, r: RequestWithItems, tolerated: readonly FitProblem[] = []): void {
     const fit = cargoFit(vehicle, { preferredVehicleCategory: r.preferredVehicleCategory, items: r.items });
-    if (!fit.fits) throw new UnprocessableEntityException({ message: 'vehicle_not_compatible', problems: fit.problems });
+    const problems = fit.problems.filter((p) => !tolerated.includes(p));
+    if (problems.length) throw new UnprocessableEntityException({ message: 'vehicle_not_compatible', problems });
   }
 
   private async assertTrip(tx: Tx, user: AuthUser, tripId: string, vehicle: Vehicle, r: RequestWithItems): Promise<void> {
-    const trip = await tx.trip.findFirst({ where: { id: tripId, ...(await this.parties.scope(user)) } });
+    const trip = await tx.trip.findFirst({ where: { id: tripId, ...(await this.parties.scope(user)) }, include: { origin: true } });
     if (!trip) throw new NotFoundException('trip_not_found');
     if (trip.vehicleId !== vehicle.id) throw new UnprocessableEntityException('trip_vehicle_mismatch');
     if (trip.status === 'DEPARTED' || (trip.status === 'OPEN' && isExpired(trip))) throw new ConflictException('trip_departed');
     // Only what is on board on the load's own stretch of road counts.
     const { onBoardKg } = await roomOnTrip(tx, tripId, { pickupCityId: r.pickupCityId!, dropoffCityId: r.dropoffCityId! });
-    const problems = tripProblems({ ...trip, reservedKg: onBoardKg, departureDate: isoDate(trip.departureDate) }, this.loadOf(r));
+    const pickup = await tx.city.findUniqueOrThrow({ where: { id: r.pickupCityId! } });
+    const problems = tripProblems({ ...trip, reservedKg: onBoardKg, departureDate: isoDate(trip.departureDate) }, { ...this.loadOf(r), kmFromOrigin: geoKm(trip.origin, pickup) });
     if (problems.length) throw new UnprocessableEntityException({ message: 'trip_not_compatible', problems });
   }
 
@@ -186,7 +190,7 @@ export class OffersService {
   }
 
   private loadOf(r: RequestWithItems) {
-    return { pickupDate: isoDate(r.pickupDate!), flexibleDays: r.flexibleDays, totalWeightKg: r.totalWeightKg, categories: r.items.map((i) => i.category) };
+    return { pickupDate: isoDate(r.pickupDate!), flexibleDays: r.flexibleDays, pickupTimeFrom: r.pickupTimeFrom, pickupTimeTo: r.pickupTimeTo, totalWeightKg: r.totalWeightKg, categories: r.items.map((i) => i.category) };
   }
 
   // ---------------------------------------------------------------------------
@@ -367,7 +371,8 @@ export class OffersService {
 
         const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: offer.vehicleId } });
         await this.assertCarrierStillEligible(tx, offer, vehicle);
-        this.assertFits(vehicle, request);
+        // Offers made before vehicles had to state their size stay valid: the carrier saw the load and committed to it.
+        this.assertFits(vehicle, request, ['vehicle_dimensions_missing']);
 
         let reservedKg = 0;
         let segment: { routeFrom: number; routeTo: number } | null = null;

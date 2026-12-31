@@ -26,7 +26,7 @@ export function priceInput(r: TransportRequest & { items: CargoItem[] }, distanc
     preferredVehicleCategory: r.preferredVehicleCategory,
     serviceType: r.serviceType,
     totalWeightKg: r.totalWeightKg,
-    items: r.items.map((i) => ({ category: i.category, fragile: i.fragile, requiresRefrigeration: i.requiresRefrigeration, specialHandling: i.specialHandling })),
+    items: r.items.map((i) => ({ category: i.category, fragile: i.fragile, requiresRefrigeration: i.requiresRefrigeration, specialHandling: i.specialHandling, quantity: i.quantity, lengthCm: i.lengthCm, widthCm: i.widthCm, heightCm: i.heightCm })),
     needsLoading: r.needsLoading,
     needsUnloading: r.needsUnloading,
     loadingBy: r.loadingBy,

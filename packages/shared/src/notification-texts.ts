@@ -1,5 +1,5 @@
 // Zod-free, used by the web list and by the server for phone notifications: one wording everywhere.
-import type { NotificationType } from './constants';
+import type { CarrierDocumentType, CompanyDocumentType, NotificationType, VehicleDocumentType } from './constants';
 
 export type NotificationLocale = 'ar' | 'fr';
 
@@ -21,6 +21,8 @@ export const NOTIFICATION_TEXTS: Record<NotificationLocale, Record<NotificationT
     'dispute.resolved': 'بتّت الإدارة في الشكاية',
     'review.received': 'وصلك تقييم جديد',
     'cargo.match': 'حمولة جديدة تناسب مركبتك',
+    'document.expiring': 'وثيقة ستنتهي قريباً',
+    'document.expired': 'وثيقة انتهت صلاحيتها',
   },
   fr: {
     'offer.received': 'Nouvelle offre sur votre demande',
@@ -39,23 +41,73 @@ export const NOTIFICATION_TEXTS: Record<NotificationLocale, Record<NotificationT
     'dispute.resolved': "L'administration a tranché le litige",
     'review.received': 'Nouvelle évaluation reçue',
     'cargo.match': 'Nouveau chargement compatible avec votre véhicule',
+    'document.expiring': 'Document bientôt expiré',
+    'document.expired': 'Document expiré',
+  },
+};
+
+export type AnyDocumentType = VehicleDocumentType | CarrierDocumentType | CompanyDocumentType;
+export const DOCUMENT_NAMES: Record<NotificationLocale, Record<AnyDocumentType, string>> = {
+  ar: {
+    CARTE_GRISE: 'البطاقة الرمادية',
+    INSURANCE: 'التأمين',
+    TECHNICAL_INSPECTION: 'الفحص التقني',
+    TRANSPORT_AUTHORIZATION: 'رخصة النقل',
+    TRAILER_CARTE_GRISE: 'البطاقة الرمادية للمقطورة',
+    TRAILER_INSURANCE: 'تأمين المقطورة',
+    TRAILER_TECHNICAL_INSPECTION: 'الفحص التقني للمقطورة',
+    SANITARY_APPROVAL: 'الاعتماد الصحي',
+    OTHER: 'وثيقة أخرى',
+    DRIVING_LICENSE: 'رخصة السياقة',
+    PROFESSIONAL_CARD: 'البطاقة المهنية',
+    COMMERCIAL_REGISTER: 'السجل التجاري',
+    ICE_CERTIFICATE: 'شهادة ICE',
+    TRANSPORT_LICENSE: 'رخصة/اعتماد النقل',
+  },
+  fr: {
+    CARTE_GRISE: 'Carte grise',
+    INSURANCE: 'Assurance',
+    TECHNICAL_INSPECTION: 'Visite technique',
+    TRANSPORT_AUTHORIZATION: 'Autorisation de transport',
+    TRAILER_CARTE_GRISE: 'Carte grise de la remorque',
+    TRAILER_INSURANCE: 'Assurance de la remorque',
+    TRAILER_TECHNICAL_INSPECTION: 'Visite technique de la remorque',
+    SANITARY_APPROVAL: 'Agrément sanitaire',
+    OTHER: 'Autre document',
+    DRIVING_LICENSE: 'Permis de conduire',
+    PROFESSIONAL_CARD: 'Carte professionnelle',
+    COMMERCIAL_REGISTER: 'Registre de commerce',
+    ICE_CERTIFICATE: 'Attestation ICE',
+    TRANSPORT_LICENSE: 'Agrément de transport',
   },
 };
 
 type Data = Record<string, unknown>;
 
-/** One line of text. A cargo match also says from where to where, when known. */
+/** One line of text. A cargo match also says from where to where, a document which one and until when. */
 export function notificationText(locale: NotificationLocale, type: string, data: Data = {}): string {
   const text = (NOTIFICATION_TEXTS[locale] as Record<string, string>)[type] ?? type;
+  if (typeof data.documentType === 'string' && typeof data.expiresOn === 'string') {
+    const name = (DOCUMENT_NAMES[locale] as Record<string, string>)[data.documentType] ?? data.documentType;
+    // The marks keep a plate and a date readable inside an Arabic sentence.
+    const ltr = (s: string) => `\u2066${s}\u2069`;
+    // Non-breaking hyphens: a date is never cut between two lines.
+    const until = data.expiresOn.replace(/-/g, '\u2011');
+    const plate = typeof data.plateNumber === 'string' ? ` ${ltr(data.plateNumber)}` : '';
+    return locale === 'ar' ? `${text}: ${name}${plate} (${ltr(until)})` : `${text} : ${name}${plate} (${until})`;
+  }
   const from = data[locale === 'ar' ? 'fromAr' : 'fromFr'];
   const to = data[locale === 'ar' ? 'toAr' : 'toFr'];
   if (typeof from !== 'string' || typeof to !== 'string') return text;
   return locale === 'ar' ? `${text}: من ${from} إلى ${to}` : `${text} : ${from} → ${to}`;
 }
 
-/** Where a notification leads: the booking once there is one, else the request. */
+/** Where a notification leads: the booking once there is one, else the request; for a document, the page to renew it. */
 export function notificationPath(locale: NotificationLocale, data: Data): string | null {
   if (typeof data.bookingId === 'string') return `/${locale}/bookings/${data.bookingId}`;
   if (typeof data.requestId === 'string') return `/${locale}/requests/${data.requestId}`;
+  if (typeof data.vehicleId === 'string') return `/${locale}/vehicles/${data.vehicleId}`;
+  if (typeof data.companyId === 'string') return `/${locale}/companies/${data.companyId}`;
+  if (typeof data.documentType === 'string') return `/${locale}/carrier`;
   return null;
 }

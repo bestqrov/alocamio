@@ -131,6 +131,36 @@ export const VEHICLE_CATEGORY_TYPICAL_MAX_KG: Record<VehicleCategory, number> = 
   REFRIGERATED_TRUCK: 20_000,
 };
 
+/**
+ * Indicative cargo space per vehicle class (length, width, height in cm). Like the payload above, only to suggest a class:
+ * a real vehicle is always checked against its own registered dimensions.
+ */
+export const VEHICLE_CATEGORY_TYPICAL_BOX_CM: Record<VehicleCategory, readonly [number, number, number]> = {
+  MOTORCYCLE: [60, 50, 50],
+  TRIPORTEUR: [180, 120, 120],
+  SMALL_UTILITY: [170, 120, 110],
+  PICKUP: [220, 150, 150],
+  FOURGON: [320, 175, 185],
+  CAMIONNETTE: [430, 200, 210],
+  TRUCK: [720, 240, 240],
+  HEAVY_TRUCK: [900, 245, 260],
+  SEMI_TRAILER: [1360, 245, 270],
+  SPECIALIZED_TRUCK: [1360, 245, 270],
+  REFRIGERATED_TRUCK: [720, 240, 230],
+};
+
+/** Above this total weight a load no longer goes by motorcycle, so its size is needed to choose the vehicle. */
+export const LIGHT_LOAD_MAX_KG = VEHICLE_CATEGORY_TYPICAL_MAX_KG.MOTORCYCLE;
+/** Often light but large: the size is asked for at any weight. */
+export const BULKY_CARGO_CATEGORIES = ['FURNITURE', 'APPLIANCES', 'MACHINERY'] as const satisfies readonly CargoCategory[];
+
+/** Classes that come with very different bodies: the carrier has to say which one. */
+export const BODY_REQUIRED_CATEGORIES = ['TRUCK', 'HEAVY_TRUCK', 'SEMI_TRAILER', 'SPECIALIZED_TRUCK'] as const satisfies readonly VehicleCategory[];
+
+/** Documents that always have an end date: the form asks for it, so the carrier can be reminded. */
+export const EXPIRING_DOCUMENT_TYPES = ['INSURANCE', 'TECHNICAL_INSPECTION', 'TRAILER_INSURANCE', 'TRAILER_TECHNICAL_INSPECTION'] as const satisfies readonly VehicleDocumentType[];
+export const DOCUMENT_REMINDER_DAYS = 30;
+
 export const MAX_CARGO_ITEMS = 20;
 export const MAX_REQUEST_PHOTOS = 8;
 export const MAX_REQUEST_VIDEOS = 1;
@@ -233,5 +263,7 @@ export const NOTIFICATION_TYPES = [
   'dispute.resolved',
   'review.received',
   'cargo.match',
+  'document.expiring',
+  'document.expired',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

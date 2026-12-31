@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { availabilityProblems, cargoFit, moroccoToday, peakLoad, tripProblems, type FitNote } from '@alocamio/shared';
-import { Prisma, type Trip, type Vehicle, type VehicleAvailability } from '../generated/prisma/client';
+import { availabilityProblems, cargoFit, geoKm, moroccoToday, peakLoad, tripProblems, type FitNote } from '@alocamio/shared';
+import { Prisma, type City, type Trip, type Vehicle, type VehicleAvailability } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { ENV, Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
@@ -62,8 +62,8 @@ type Candidate = { reasons: MatchReason[] } & ({ kind: 'trip'; source: TripRow }
  * A request matches a trip when its pickup and drop-off both lie within the accepted detour around the trip's route, in
  * the travel direction. The route joins the trip's cities in order (origin, cities passed through, destination); without
  * any in between it is a straight line. A free vehicle with a destination works the same way from where it is; without
- * one, only the pickup has to be near it. Also, dates overlap, and the room left, the accepted cargo and the vehicle all
- * fit. Every match carries its reasons. A match is not a promise.
+ * one, only the pickup has to be near it. Also, dates and loading hours are compatible, and the room left, the accepted
+ * cargo and the vehicle (weight, size, body, cold) all fit. Every match carries its reasons. A match is not a promise.
  */
 @Injectable()
 export class MatchingService {
@@ -136,7 +136,7 @@ export class MatchingService {
   }
 
   private loadOf(r: FullRequest) {
-    return { pickupDate: isoDate(r.pickupDate!), flexibleDays: r.flexibleDays, totalWeightKg: r.totalWeightKg, categories: r.items.map((i) => i.category) };
+    return { pickupDate: isoDate(r.pickupDate!), flexibleDays: r.flexibleDays, pickupTimeFrom: r.pickupTimeFrom, pickupTimeTo: r.pickupTimeTo, totalWeightKg: r.totalWeightKg, categories: r.items.map((i) => i.category) };
   }
 
   private reasons(source: { vehicle: Vehicle; acceptedCategories: string[]; isReturn?: boolean }, availableKg: number, r: FullRequest, pair: PairRow): MatchReason[] | null {
@@ -155,11 +155,12 @@ export class MatchingService {
     return reasons;
   }
 
-  private evaluateTrip(trip: Trip & { vehicle: Vehicle; bookings: { reservedKg: number; routeFrom: number | null; routeTo: number | null }[] }, r: FullRequest, pair: PairRow): MatchReason[] | null {
+  private evaluateTrip(trip: Trip & { vehicle: Vehicle; origin: City; bookings: { reservedKg: number; routeFrom: number | null; routeTo: number | null }[] }, r: FullRequest, pair: PairRow): MatchReason[] | null {
     if (!r.pickupDate || isExpired(trip)) return null;
     const known = pair.seg_from !== null && pair.seg_to !== null && pair.seg_from < pair.seg_to;
     const reservedKg = known ? peakLoad(routeLoads(trip.bookings), pair.seg_from!, pair.seg_to!) : peakLoad(routeLoads(trip.bookings));
-    if (tripProblems({ ...trip, reservedKg, departureDate: isoDate(trip.departureDate) }, this.loadOf(r)).length) return null;
+    const load = { ...this.loadOf(r), kmFromOrigin: r.pickupCity && geoKm(trip.origin, r.pickupCity) };
+    if (tripProblems({ ...trip, reservedKg, departureDate: isoDate(trip.departureDate) }, load).length) return null;
     return this.reasons(trip, trip.capacityKg - reservedKg, r, pair);
   }
 

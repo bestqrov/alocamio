@@ -13,6 +13,7 @@ import {
   VEHICLE_MAX_WEIGHT_KG,
 } from './constants';
 import { LOCALES } from './roles';
+import { vehicleMissing } from './rules';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optionalText = (max: number) =>
@@ -127,6 +128,10 @@ export const createVehicleSchema = vehicleFields
   .strict()
   .superRefine((v, ctx) => {
     checkVehicle(v, ctx);
+    // Only for new vehicles: an older one can still be edited without them.
+    const missing = vehicleMissing(v);
+    if (missing.box) ctx.addIssue({ code: 'custom', path: ['cargoLengthCm'], message: 'cargo_dimensions_required' });
+    if (missing.body) ctx.addIssue({ code: 'custom', path: ['bodyType'], message: 'body_type_required' });
     for (const { path, message } of vehicleRuleProblems(v)) ctx.addIssue({ code: 'custom', path: [path], message });
   });
 export type CreateVehicleInput = z.input<typeof createVehicleSchema>;
@@ -145,6 +150,7 @@ export const VEHICLE_VERIFIED_FIELDS = [
   'maxWeightKg',
   'grossWeightKg',
   'trailerPlate',
+  'bodyType',
   'cargoLengthCm',
   'cargoWidthCm',
   'cargoHeightCm',
@@ -152,6 +158,9 @@ export const VEHICLE_VERIFIED_FIELDS = [
   'minTempC',
   'maxTempC',
 ] as const;
+
+/** Filling one of these for the first time is not a change: the vehicle keeps its verification. */
+export const VEHICLE_FILLABLE_FIELDS = ['bodyType', 'cargoLengthCm', 'cargoWidthCm', 'cargoHeightCm'] as const;
 
 export const assignDriverSchema = z.object({ driverUserId: z.uuid().nullable() }).strict();
 

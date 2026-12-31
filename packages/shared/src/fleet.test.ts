@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createVehicleSchema, inviteMemberSchema, normalizePlate, reviewDecisionSchema, updateVehicleSchema } from './fleet';
 
-const base = { category: 'CAMIONNETTE', plateNumber: '12345 أ 6', maxWeightKg: 3500 } as const;
+const base = { category: 'CAMIONNETTE', plateNumber: '12345 أ 6', maxWeightKg: 3500, cargoLengthCm: 430, cargoWidthCm: 200, cargoHeightCm: 210 } as const;
 
 test('normalises Moroccan plates', () => {
   assert.equal(normalizePlate(' 12345 | أ | 6 '), '12345-أ-6');
