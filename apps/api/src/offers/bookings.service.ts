@@ -54,6 +54,7 @@ export class BookingsService {
         };
     return {
       id: b.id,
+      offerId: b.offerId,
       as,
       agreedPriceCentimes: b.agreedPriceCentimes,
       currency: b.currency,

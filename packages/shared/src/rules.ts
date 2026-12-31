@@ -266,6 +266,27 @@ export function redactContacts(text: string): string {
   return text.replace(EMAIL_LIKE, '•••').replace(PHONE_LIKE, (m) => (m.replace(/[^\d٠-٩]/g, '').length >= 8 ? '•••' : m));
 }
 
+const DIGITS_ONLY = /^[+(]?[\d٠-٩][\d٠-٩\s.\-()]*$/;
+const asciiDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/\D/g, '');
+
+/**
+ * Text of a message sent before a booking. Besides redactContacts, a phone number cut into several messages is stopped
+ * at the piece that would complete it. `previous`: the same sender's last messages, oldest first.
+ * This raises the bar; numbers written out in words still get through, which is what reports are for.
+ */
+export function redactMessage(text: string, previous: readonly string[] = []): string {
+  if (DIGITS_ONLY.test(text)) {
+    let joined = asciiDigits(text);
+    for (const p of [...previous].reverse()) {
+      if (!DIGITS_ONLY.test(p)) break;
+      joined = asciiDigits(p) + joined;
+    }
+    // Two prices in a row do not start like a Moroccan number.
+    if (joined.length >= 8 && /(^|00)(0[5-8]|212)/.test(joined)) return '•••';
+  }
+  return redactContacts(text);
+}
+
 // ---------------------------------------------------------------------------
 // Money (integer centimes, MAD) and trip compatibility
 // ---------------------------------------------------------------------------

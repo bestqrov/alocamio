@@ -6,9 +6,10 @@ import { formatMad, madToCentimes } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api, ApiError } from '@/lib/api';
-import type { Availability, Fit, OfferList, OfferView, Page, Trip, TripMatch } from '@/lib/types';
+import type { Availability, Fit, OfferList, OfferView, Page, Trip, TripMatch, Unread } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
+import { ChatLink } from './ChatLink';
 import { OfferCard } from './OfferCard';
 
 const validityLabel = (t: Dictionary, h: number) => (h % 24 === 0 && h > 24 ? t.offers.days.replace('{n}', String(h / 24)) : t.offers.hours.replace('{n}', String(h)));
@@ -19,6 +20,7 @@ export function CarrierOfferPanel({ locale, t, requestId, fits }: { locale: Loca
   const [offers, setOffers] = useState<OfferView[] | null>(null);
   const { data: trips } = useLoad<Page<Trip>>('/trips/mine?status=OPEN&pageSize=100', locale);
   const { data: free } = useLoad<Page<Availability>>('/availabilities/mine?pageSize=100', locale);
+  const { data: chats } = useLoad<Unread>('/conversations/unread', locale);
   // What the offer relies on: "trip:<id>" or "free:<id>".
   const [source, setSource] = useState('');
   const touched = useRef(false);
@@ -118,6 +120,7 @@ export function CarrierOfferPanel({ locale, t, requestId, fits }: { locale: Loca
       <h2>{live ? o.yourOffer : o.make}</h2>
       {offers?.map((offer) => (
         <OfferCard key={offer.id} locale={locale} t={t} offer={offer}>
+          {(offer.status === 'PENDING' || offer.status === 'EXPIRED' || offer.status === 'ACCEPTED') && <ChatLink locale={locale} t={t} offerId={offer.id} unread={chats?.byOffer[offer.id]} />}
           {(offer.status === 'PENDING' || offer.status === 'EXPIRED') && !revising && (
             <div className="row-actions">
               <button className="button small" type="button" onClick={() => setRevising(true)}>

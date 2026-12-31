@@ -1,4 +1,4 @@
-import type { DisputeReason } from '@alocamio/shared/constants';
+import type { DisputeReason, MessageReportReason } from '@alocamio/shared/constants';
 import type { CargoCategory, LoadingResponsibility, MovingKind, MovingSize, QuantityUnit, RequestStatus, VehicleCategory as VC } from '@alocamio/shared/constants';
 import type { FitNote, PublishProblem } from '@alocamio/shared/rules';
 import type { CompanyMemberRole, ServiceType, VehicleBodyType, VehicleCategory, VehicleDocumentType, VerificationStatus } from '@alocamio/shared/constants';
@@ -328,6 +328,62 @@ export interface OfferView {
   request?: { id: string; status: RequestStatus; pickupCity: City | null; dropoffCity: City | null; pickupDate: string | null; totalWeightKg: number };
 }
 
+export interface Unread {
+  total: number;
+  byOffer: Record<string, number>;
+}
+
+export interface ChatMessage {
+  id: string;
+  side: 'CUSTOMER' | 'CARRIER';
+  mine: boolean;
+  text: string | null;
+  redacted: boolean;
+  audio: { durationSec: number | null } | null;
+  createdAt: string;
+}
+
+export interface ConversationHead {
+  offerId: string;
+  requestId: string;
+  bookingId: string | null;
+  as: 'CUSTOMER' | 'CARRIER';
+  counterpart: string | null;
+  pickupCity: City | null;
+  dropoffCity: City | null;
+  pickupDate: string | null;
+  priceCentimes: number;
+  vehicleCategory: VC;
+  canWrite: boolean;
+  contactsAllowed: boolean;
+}
+
+export interface Conversation extends ConversationHead {
+  reported: boolean;
+  retentionDays: number;
+  items: ChatMessage[];
+  hasMore: boolean;
+}
+
+export type ConversationRow = ConversationHead & { last: ChatMessage; unread: number };
+
+export interface MessageReportRow {
+  id: string;
+  reason: MessageReportReason;
+  note: string | null;
+  side: 'CUSTOMER' | 'CARRIER';
+  reporter: string;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+}
+
+export interface MessageReportDetail extends Omit<MessageReportRow, 'reporter'> {
+  requestId: string;
+  bookingId: string | null;
+  messages: (ChatMessage & { senderId: string; sender: string })[];
+}
+
 export interface OfferList {
   view: 'customer' | 'carrier';
   items: OfferView[];
@@ -335,6 +391,7 @@ export interface OfferList {
 
 export interface BookingView {
   id: string;
+  offerId: string;
   as: 'customer' | 'carrier' | 'driver' | 'staff';
   paymentMethod: 'CASH' | 'TRANSFER' | 'OTHER' | null;
   paymentReportedAt: string | null;

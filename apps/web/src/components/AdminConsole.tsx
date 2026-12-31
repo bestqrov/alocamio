@@ -2,22 +2,23 @@
 
 import Link from 'next/link';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { REQUEST_STATUSES, SERVICE_TYPES } from '@alocamio/shared/constants';
+import { REQUEST_STATUSES, RESET_CODE_MINUTES, SERVICE_TYPES } from '@alocamio/shared/constants';
 import { formatMad } from '@alocamio/shared/rules';
 import type { MeResponse } from '@alocamio/shared';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { ApiError, api } from '@/lib/api';
-import type { AdminBookingRow, AdminDisputeRow, AdminStats, Page, ServiceZone } from '@/lib/types';
+import type { AdminBookingRow, AdminDisputeRow, AdminStats, MessageReportDetail, MessageReportRow, Page, ServiceZone } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
+import { ChatMessages } from './ChatMessages';
 import { ExpiryBadge } from './DocumentsPanel';
 import { cityLabel } from './RequestsList';
 import { DisputeCard } from './BookingActions';
 import { Icon, type IconName } from './Icon';
 
-type Tab = 'overview' | 'verifications' | 'disputes' | 'bookings' | 'pricing' | 'services' | 'users' | 'audit';
-const TABS: Tab[] = ['overview', 'verifications', 'disputes', 'bookings', 'pricing', 'services', 'users', 'audit'];
+type Tab = 'overview' | 'verifications' | 'disputes' | 'reports' | 'bookings' | 'pricing' | 'services' | 'users' | 'audit';
+const TABS: Tab[] = ['overview', 'verifications', 'disputes', 'reports', 'bookings', 'pricing', 'services', 'users', 'audit'];
 const dateTime = (iso: string, locale: Locale) => new Date(iso).toLocaleString(locale === 'ar' ? 'ar-MA' : 'fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 const num = (n: number, locale: Locale) => n.toLocaleString(locale === 'ar' ? 'ar-MA' : 'fr-FR');
 
@@ -116,6 +117,7 @@ export function AdminConsole({ locale, t }: { locale: Locale; t: Dictionary }) {
         {tab === 'overview' && <Overview {...props} />}
         {tab === 'verifications' && <Verifications {...props} />}
         {tab === 'disputes' && <Disputes {...props} />}
+        {tab === 'reports' && <Reports {...props} />}
         {tab === 'bookings' && <Bookings {...props} />}
         {tab === 'pricing' && <Pricing {...props} />}
         {tab === 'services' && <Services {...props} />}
@@ -813,6 +815,139 @@ function Services({ locale, t, isAdmin }: TabProps) {
   );
 }
 
+/* ---------- Reported conversations ---------- */
+
+function Reports({ locale, t }: TabProps) {
+  const r = t.reports;
+  const [open, setOpen] = useState(true);
+  const [page, setPage] = useState(1);
+  const [detail, setDetail] = useState<MessageReportDetail | null>(null);
+  const { data, reload } = useLoad<Page<MessageReportRow>>(`/admin/message-reports?open=${open}&page=${page}&pageSize=20`, locale);
+  const { run, busy, view } = useAction(t, reload);
+  return (
+    <div className="admin-stack">
+      <div className="toolbar">
+        <label>
+          {t.admin.status}
+          <select value={String(open)} onChange={(e) => { setOpen(e.target.value === 'true'); setPage(1); setDetail(null); }}>
+            <option value="true">{r.open}</option>
+            <option value="false">{r.closed}</option>
+          </select>
+        </label>
+        <small className="muted">{r.logged}</small>
+      </div>
+      {view}
+      {data && !data.items.length && <Empty t={t} />}
+      <ul className="admin-stack plain">
+        {data?.items.map((x) => (
+          <li key={x.id} className="panel">
+            <div className="panel-head">
+              <strong>{t.chat.reasons[x.reason]}</strong>
+              <Pill tone={x.resolvedAt ? 'good' : 'critical'}>{x.resolvedAt ? r.closed : r.open}</Pill>
+            </div>
+            <small className="muted">
+              {r.by.replace('{name}', x.reporter).replace('{side}', r.sides[x.side])} · {dateTime(x.createdAt, locale)}
+            </small>
+            {x.note && <p dir="auto">{x.note}</p>}
+            {x.resolutionNote && <p className="muted">{x.resolutionNote}</p>}
+            {detail?.id !== x.id ? (
+              <button className="button small" type="button" disabled={busy} onClick={() => run(async () => setDetail(await api.get<MessageReportDetail>(`/admin/message-reports/${x.id}`)))}>
+                {r.read}
+              </button>
+            ) : (
+              <>
+                <ChatMessages locale={locale} t={t} items={detail.messages} audioPath={(m) => `/admin/message-reports/${x.id}/messages/${m.id}/audio`} who={(m) => `${m.sender} · ${r.sides[m.side]}`} />
+                {!x.resolvedAt && (
+                  <form
+                    className="form resolve"
+                    onSubmit={(e: FormEvent<HTMLFormElement>) => {
+                      e.preventDefault();
+                      const note = String(new FormData(e.currentTarget).get('note') ?? '');
+                      void run(() => api.post(`/admin/message-reports/${x.id}/resolve`, { note }));
+                    }}
+                  >
+                    <label>
+                      {r.note}
+                      <textarea name="note" required minLength={3} maxLength={500} />
+                    </label>
+                    <button className="button primary" type="submit" disabled={busy}>
+                      {r.resolve}
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Pager t={t} page={page} data={data} setPage={setPage} />
+    </div>
+  );
+}
+
+/* ---------- Password recovery ---------- */
+
+interface ResetRow {
+  userId: string;
+  fullName: string;
+  phone: string | null;
+  email: string | null;
+  requestedAt: string;
+  codeExpiresAt: string | null;
+}
+
+/** People who asked for a new password: call the number on the account, then read out the code. */
+function PasswordResets({ locale, t }: { locale: Locale; t: Dictionary }) {
+  const p = t.password;
+  const { data, reload } = useLoad<{ items: ResetRow[] }>('/admin/password-resets', locale);
+  const [code, setCode] = useState<{ userId: string; value: string } | null>(null);
+  const { run, busy, view } = useAction(t, reload);
+  if (!data?.items.length) return null;
+  const issue = (userId: string) =>
+    run(async () => {
+      const { code: value } = await api.post<{ code: string }>(`/admin/users/${userId}/password-reset`);
+      setCode({ userId, value });
+    });
+  return (
+    <section className="panel">
+      <h2>{p.adminTitle}</h2>
+      <p className="muted">{p.adminHint}</p>
+      {view}
+      <ul className="admin-stack plain">
+        {data.items.map((r) => (
+          <li key={r.userId} className="area">
+            <strong>{r.fullName}</strong>
+            {r.phone ? (
+              <a href={`tel:${r.phone}`} dir="ltr">
+                📞 {r.phone}
+              </a>
+            ) : (
+              <span dir="ltr">{r.email}</span>
+            )}
+            <small className="muted">{dateTime(r.requestedAt, locale)}</small>
+            {code?.userId === r.userId ? (
+              <p role="status">
+                {p.issued.replace('{n}', String(RESET_CODE_MINUTES))}
+                <br />
+                <span className="reset-code" dir="ltr">
+                  {code.value.slice(0, 4)} {code.value.slice(4)}
+                </span>
+              </p>
+            ) : (
+              <>
+                {r.codeExpiresAt && <Pill tone="info">{p.issuedAlready}</Pill>}
+                <button className="button small" type="button" disabled={busy} onClick={() => issue(r.userId)}>
+                  {p.issue}
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /* ---------- Users ---------- */
 
 function Users({ locale, t, isAdmin }: TabProps) {
@@ -828,6 +963,7 @@ function Users({ locale, t, isAdmin }: TabProps) {
   if (!isAdmin) return <p className="empty">{a.forbidden}</p>;
   return (
     <div className="admin-stack">
+      <PasswordResets locale={locale} t={t} />
       <div className="toolbar">
         <label>
           {a.status}

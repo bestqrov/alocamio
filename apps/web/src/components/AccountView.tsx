@@ -11,8 +11,10 @@ import { api } from '@/lib/api';
 import { disablePush } from '@/lib/push';
 import { clearDraft } from '@/lib/request-draft';
 import { useLoad } from '@/lib/use-load';
+import type { Unread } from '@/lib/types';
 import { errorMessage } from './errors';
 import { Icon, type IconName } from './Icon';
+import { ChangePassword } from './PasswordForms';
 import { SecurityPanel } from './SecurityPanel';
 
 type Desc = keyof Dictionary['account']['desc'];
@@ -35,6 +37,7 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
   const router = useRouter();
   const { data: me, error, setData } = useLoad<MeResponse>('/auth/me', locale);
   const { data: unread } = useLoad<{ unread: number }>('/notifications/unread-count', locale);
+  const { data: chats } = useLoad<Unread>('/conversations/unread', locale);
   const [status, setStatus] = useState<string | null>(null);
   const a = t.account;
   const other: Locale = locale === 'ar' ? 'fr' : 'ar';
@@ -116,6 +119,13 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
     tiles.push({ key: 'trips', href: '/trips', icon: 'route', title: t.trips.title });
     tiles.push({ key: 'offers', href: '/offers', icon: 'offers', title: t.offers.title });
   }
+  tiles.push({
+    key: 'messages',
+    href: '/messages',
+    icon: 'chat',
+    title: t.chat.title,
+    badge: chats?.total ? <span className="acct-badge">{t.chat.unread.replace('{n}', String(chats.total))}</span> : undefined,
+  });
   tiles.push({
     key: 'notifications',
     href: '/notifications',
@@ -250,6 +260,7 @@ export function AccountView({ locale, t }: { locale: Locale; t: Dictionary }) {
           </form>
 
           <div className="acct-sec">
+            <ChangePassword t={t} />
             <SecurityPanel locale={locale} t={t} staff={isStaff} />
           </div>
         </div>

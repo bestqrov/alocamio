@@ -274,6 +274,23 @@ export const AUDIO_MAX_SECONDS = 120;
 export const VOICE_TRANSCRIPT_MAX = 2000;
 
 // ---------------------------------------------------------------------------
+// Conversation between the customer and one carrier, and password recovery
+// ---------------------------------------------------------------------------
+export const MESSAGE_MAX = 1000;
+/** Per person, all conversations together. */
+export const MAX_MESSAGES_PER_MINUTE = 12;
+/** Before a booking, one side cannot write more than this without an answer from the other. */
+export const MAX_UNANSWERED_MESSAGES = 5;
+/** A finished or cancelled transport can still be discussed this long (forgotten object, invoice…). */
+export const CHAT_OPEN_DAYS_AFTER_END = 7;
+export const MESSAGE_REPORT_REASONS = ['ABUSE', 'FRAUD', 'SPAM', 'OTHER'] as const;
+export type MessageReportReason = (typeof MESSAGE_REPORT_REASONS)[number];
+/** One-time code given by an administrator to someone who forgot their password. */
+export const RESET_CODE_DIGITS = 8;
+export const RESET_CODE_MINUTES = 30;
+export const RESET_CODE_ATTEMPTS = 5;
+
+// ---------------------------------------------------------------------------
 // Phase 7: delivery, disputes, ratings, notifications
 // ---------------------------------------------------------------------------
 
@@ -308,6 +325,8 @@ export const NOTIFICATION_TYPES = [
   'review.received',
   'cargo.match',
   'cargo.nearby',
+  'message.received',
+  'account.password_changed',
   'document.expiring',
   'document.expired',
 ] as const;

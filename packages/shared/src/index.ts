@@ -9,5 +9,6 @@ export * from './pricing';
 export * from './voice';
 export * from './voice-schemas';
 export * from './bookings';
+export * from './messages';
 export * from './notifications';
 export * from './notification-texts';

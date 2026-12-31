@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { CARGO_CATEGORIES, COLD_CARGO_CATEGORIES, MOVING_SIZE_M3, VEHICLE_CATEGORIES } from '@alocamio/shared/constants';
 import { moroccoToday, movingWeightKg } from '@alocamio/shared/rules';
@@ -10,13 +10,11 @@ import { api } from '@/lib/api';
 import type { City, Page, Vehicle, VoiceConfig, VoiceField, VoiceNote } from '@/lib/types';
 import { useCities } from '@/lib/use-cities';
 import { useLoad } from '@/lib/use-load';
+import { useRecorder } from '@/lib/use-recorder';
 import { errorMessage } from './errors';
 import { cityLabel } from './RequestsList';
 
 type Purpose = 'REQUEST' | 'TRIP';
-
-const MIME_PREFERENCE = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'];
-const extFor = (mime: string) => (mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm');
 
 /**
  * Voice (or typed) input → server-side transcript and extraction → a summary the user corrects → explicit confirmation.
@@ -29,8 +27,6 @@ export function VoiceCapture({ locale, t, purpose, onDone }: { locale: Locale; t
   const cities = useCities(locale);
   const { data: vehicles } = useLoad<Page<Vehicle>>(purpose === 'TRIP' ? '/vehicles?pageSize=100' : null, locale);
   const [consent, setConsent] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [seconds, setSeconds] = useState(0);
   const [typed, setTyped] = useState('');
   const [note, setNote] = useState<VoiceNote | null>(null);
   const [transcript, setTranscript] = useState('');
@@ -38,25 +34,15 @@ export function VoiceCapture({ locale, t, purpose, onDone }: { locale: Locale; t
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);
-  const recorder = useRef<MediaRecorder | null>(null);
-  const started = useRef(0);
   const maxSeconds = config?.maxSeconds ?? 120;
-  // Known only in the browser; starts false so server and client render the same HTML.
-  const [canRecord, setCanRecord] = useState(false);
-  useEffect(() => setCanRecord(!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined'), []);
-
-  useEffect(() => {
-    if (!recording) return;
-    const id = setInterval(() => {
-      const s = Math.floor((Date.now() - started.current) / 1000);
-      setSeconds(s);
-      if (s >= maxSeconds) recorder.current?.stop();
-    }, 250);
-    return () => clearInterval(id);
-  }, [recording, maxSeconds]);
-
-  // Stop the microphone if the user leaves mid-recording.
-  useEffect(() => () => recorder.current?.stream.getTracks().forEach((tr) => tr.stop()), []);
+  const { canRecord, recording, seconds, start, stop } = useRecorder(maxSeconds, (r) => {
+    const form = new FormData();
+    form.append('purpose', purpose);
+    form.append('consent', 'true');
+    form.append('durationSec', String(r.durationSec));
+    form.append('file', r.blob, r.filename);
+    void run(async () => received(await api.upload<VoiceNote>('/voice/notes', form)));
+  });
 
   function received(n: VoiceNote) {
     setNote(n);
@@ -80,35 +66,7 @@ export function VoiceCapture({ locale, t, purpose, onDone }: { locale: Locale; t
 
   async function startRecording() {
     setError(null);
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch {
-      setError(v.noMic);
-      return;
-    }
-    const mimeType = MIME_PREFERENCE.find((m) => MediaRecorder.isTypeSupported(m));
-    const rec = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 32_000 } : undefined);
-    const chunks: Blob[] = [];
-    rec.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
-    rec.onstop = () => {
-      stream.getTracks().forEach((tr) => tr.stop());
-      setRecording(false);
-      const duration = Math.max(1, Math.min(maxSeconds, Math.round((Date.now() - started.current) / 1000)));
-      const type = rec.mimeType || 'audio/webm';
-      const blob = new Blob(chunks, { type });
-      const form = new FormData();
-      form.append('purpose', purpose);
-      form.append('consent', 'true');
-      form.append('durationSec', String(duration));
-      form.append('file', blob, `voice.${extFor(type)}`);
-      void run(async () => received(await api.upload<VoiceNote>('/voice/notes', form)));
-    };
-    recorder.current = rec;
-    started.current = Date.now();
-    setSeconds(0);
-    setRecording(true);
-    rec.start(1000);
+    if (!(await start())) setError(v.noMic);
   }
 
   async function submitTyped(e: FormEvent) {
@@ -228,7 +186,7 @@ export function VoiceCapture({ locale, t, purpose, onDone }: { locale: Locale; t
                   <span className="recording" aria-live="polite">
                     🔴 {v.recording.replace('{s}', String(seconds)).replace('{max}', String(maxSeconds))}
                   </span>
-                  <button className="button primary" type="button" onClick={() => recorder.current?.stop()}>
+                  <button className="button primary" type="button" onClick={stop}>
                     ⏹ {v.stop}
                   </button>
                 </div>

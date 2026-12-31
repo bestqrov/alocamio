@@ -17,6 +17,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
 import { AccountDocumentsModule } from './account-documents/account-documents.module';
 import { RequestsModule } from './requests/requests.module';
 import { OffersModule } from './offers/offers.module';
+import { MessagesModule } from './messages/messages.module';
 import { MatchingModule } from './matching/matching.module';
 import { VoiceModule } from './voice/voice.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -76,6 +77,7 @@ export class AppModule {
         AccountDocumentsModule,
         RequestsModule,
         OffersModule,
+        MessagesModule,
         MatchingModule,
         VoiceModule,
       ],

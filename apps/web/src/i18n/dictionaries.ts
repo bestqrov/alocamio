@@ -10,6 +10,7 @@ import { servicesAr, servicesFr } from './services-dict';
 import { availabilityAr, availabilityFr } from './availability-dict';
 import { movingAr, movingFr } from './moving-dict';
 import { localAr, localFr } from './local-dict';
+import { messagesAr, messagesFr } from './messages-dict';
 import { landingAr, landingFr } from './landing-dict';
 
 const ar = {
@@ -24,6 +25,7 @@ const ar = {
   ...availabilityAr,
   ...movingAr,
   ...localAr,
+  ...messagesAr,
   meta: { title: 'ألو كاميو — النقل ببساطة', description: 'منصة تربط الزبناء بالناقلين في المغرب' },
   nav: { home: 'الرئيسية', login: 'تسجيل الدخول', register: 'إنشاء حساب', account: 'حسابي', otherLocale: 'Français' },
   home: {
@@ -67,6 +69,7 @@ const ar = {
       jobs: 'طلبات الزبناء القريبة منك',
       trips: 'أعلن عن رحلاتك وحمولات العودة',
       offers: 'العروض التي أرسلتها وحالتها',
+      messages: messagesAr.chat.desc,
       notifications: 'آخر المستجدات على حسابك',
       bookings: 'الحجوزات المؤكدة ومتابعة التسليم',
       admin: 'التحقق، الشكايات والإحصائيات',
@@ -170,6 +173,7 @@ const ar = {
   errors: {
     ...requestsAr.requestErrors,
     ...localAr.localErrors,
+    ...messagesAr.messageErrors,
     ...offersAr.offerErrors,
     ...voiceAr.voiceErrors,
     ...deliveryAr.deliveryErrors,
@@ -227,6 +231,7 @@ const fr: Dictionary = {
   ...availabilityFr,
   ...movingFr,
   ...localFr,
+  ...messagesFr,
   meta: { title: 'ALO CAMIO — Le transport, simplement', description: 'La plateforme qui relie clients et transporteurs au Maroc' },
   nav: { home: 'Accueil', login: 'Connexion', register: 'Créer un compte', account: 'Mon compte', otherLocale: 'العربية' },
   home: {
@@ -270,6 +275,7 @@ const fr: Dictionary = {
       jobs: 'Les demandes de clients près de vous',
       trips: 'Publiez vos trajets et retours à vide',
       offers: 'Les offres envoyées et leur statut',
+      messages: messagesFr.chat.desc,
       notifications: 'Les dernières nouvelles de votre compte',
       bookings: 'Réservations confirmées et suivi de livraison',
       admin: 'Vérifications, litiges et statistiques',
@@ -373,6 +379,7 @@ const fr: Dictionary = {
   errors: {
     ...requestsFr.requestErrors,
     ...localFr.localErrors,
+    ...messagesFr.messageErrors,
     ...offersFr.offerErrors,
     ...voiceFr.voiceErrors,
     ...deliveryFr.deliveryErrors,

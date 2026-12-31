@@ -19,7 +19,7 @@ export const phoneField = z
 
 export const emailField = z.string().trim().toLowerCase().pipe(z.email({ message: 'invalid_email' }).max(254));
 
-const passwordField = z
+export const passwordField = z
   .string()
   .min(PASSWORD_MIN, { message: 'password_too_short' })
   .max(PASSWORD_MAX, { message: 'password_too_long' });

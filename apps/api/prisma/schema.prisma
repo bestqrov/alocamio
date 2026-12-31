@@ -52,6 +52,11 @@ model User {
   availabilities    VehicleAvailability[] @relation("AvailabilityCarrier")
   workAreas         WorkArea[]
   pushSubscriptions PushSubscription[]
+  messagesSent      Message[]
+  conversationReads ConversationRead[]
+  messageReports    MessageReport[]       @relation("ReportAuthor")
+  reportsResolved   MessageReport[]       @relation("ReportResolver")
+  passwordReset     PasswordReset?
   createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -886,6 +891,10 @@ model Offer {
   events  OfferEvent[]
   booking Booking?
 
+  messages       Message[]
+  messageReads   ConversationRead[]
+  messageReports MessageReport[]
+
   @@index([requestId, status])
   @@index([carrierUserId, createdAt])
   @@index([companyId, createdAt])
@@ -1170,4 +1179,87 @@ model Notification {
   @@index([userId, createdAt])
   @@index([userId, readAt])
   @@map("notifications")
+}
+
+enum MessageReportReason {
+  ABUSE
+  FRAUD
+  SPAM
+  OTHER
+}
+
+/// One message between the customer and the carrier party of an offer: the offer is the conversation.
+model Message {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  offerId     String      @map("offer_id") @db.Uuid
+  senderId    String      @map("sender_id") @db.Uuid
+  side        BookingSide
+  /// As delivered: contact details sent before a booking are replaced before storage.
+  text        String?     @db.VarChar(1000)
+  redacted    Boolean     @default(false)
+  audioKey    String?     @map("audio_key") @db.VarChar(80)
+  audioMime   String?     @map("audio_mime") @db.VarChar(40)
+  audioBytes  Int?        @map("audio_bytes")
+  durationSec Int?        @map("duration_sec") @db.SmallInt
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  offer  Offer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  sender User  @relation(fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@index([offerId, createdAt])
+  @@index([senderId, createdAt])
+  @@index([createdAt])
+  @@map("messages")
+}
+
+/// How far each person has read a conversation.
+model ConversationRead {
+  offerId String   @map("offer_id") @db.Uuid
+  userId  String   @map("user_id") @db.Uuid
+  readAt  DateTime @map("read_at") @db.Timestamptz(3)
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([offerId, userId])
+  @@map("conversation_reads")
+}
+
+/// Staff can read a conversation only through a report.
+model MessageReport {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  offerId        String              @map("offer_id") @db.Uuid
+  reporterId     String              @map("reporter_id") @db.Uuid
+  side           BookingSide
+  reason         MessageReportReason
+  note           String?             @db.VarChar(500)
+  resolvedAt     DateTime?           @map("resolved_at") @db.Timestamptz(3)
+  resolvedById   String?             @map("resolved_by_id") @db.Uuid
+  resolutionNote String?             @map("resolution_note") @db.VarChar(500)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  offer    Offer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  reporter User  @relation("ReportAuthor", fields: [reporterId], references: [id], onDelete: Restrict)
+  resolver User? @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+
+  @@index([resolvedAt, createdAt])
+  @@index([offerId])
+  @@map("message_reports")
+}
+
+/// Password recovery, at most one per account: first the request, then the code an administrator issued.
+model PasswordReset {
+  userId      String    @id @map("user_id") @db.Uuid
+  /// Null when an administrator issued a code without a request from the login page.
+  requestedAt DateTime? @map("requested_at") @db.Timestamptz(3)
+  /// Argon2id of the one-time code; the code itself is never stored.
+  codeHash    String?   @map("code_hash")
+  issuedById  String?   @map("issued_by_id") @db.Uuid
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(3)
+  attempts    Int       @default(0) @db.SmallInt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([requestedAt])
+  @@map("password_resets")
 }

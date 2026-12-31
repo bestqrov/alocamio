@@ -5,9 +5,10 @@ import { formatMad } from '@alocamio/shared/rules';
 import { whatsappLink } from '@alocamio/shared/voice';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
-import type { BookingSummary, BookingView, Page, RequestItem } from '@/lib/types';
+import type { BookingSummary, BookingView, Page, RequestItem, Unread } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
+import { ChatLink } from './ChatLink';
 import { Cargo } from './RequestDetail';
 import { cityLabel } from './RequestsList';
 import { ReturnSuggestionCard } from './ReturnTrip';
@@ -51,6 +52,7 @@ function MapLink({ t, label, lat, lng }: { t: Dictionary; label: string; lat: nu
 export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary; id: string }) {
   const b = t.bookings;
   const { data, error, reload } = useLoad<BookingView>(`/bookings/${id}`, locale);
+  const { data: chats } = useLoad<Unread>('/conversations/unread', locale);
   if (error) return <p className="error">{errorMessage(t, error)}</p>;
   if (!data) return <p>{t.account.loading}</p>;
   const r = data.request;
@@ -97,6 +99,7 @@ export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           {other.name}
           {data.as !== 'carrier' && data.carrier.verified && <span className="badge verified"> {t.offers.verifiedCarrier}</span>}
         </p>
+        {data.as !== 'staff' && <ChatLink locale={locale} t={t} offerId={data.offerId} unread={chats?.byOffer[data.offerId]} />}
         {other.phone && (
           <a className="button primary" href={`tel:${other.phone}`} dir="ltr">
             📞 {b.call} {other.phone}

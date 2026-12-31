@@ -62,6 +62,9 @@ export function LoginForm({ locale, t }: { locale: Locale; t: Dictionary }) {
         {busy ? t.form.working : t.form.submitLogin}
       </button>
       <p>
+        <Link href={`/${locale}/reset-password`}>{t.password.forgot}</Link>
+      </p>
+      <p>
         {t.form.noAccount} <Link href={`/${locale}/register`}>{t.nav.register}</Link>
       </p>
     </form>

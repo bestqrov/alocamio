@@ -64,7 +64,7 @@ export const deliveryAr = {
   },
   admin: {
     title: 'لوحة الإدارة',
-    tabs: { overview: 'نظرة عامة', verifications: 'التحقق', disputes: 'الشكايات', bookings: 'الحجوزات', pricing: 'التسعير', services: 'الخدمات والمدن', users: 'المستخدمون', audit: 'سجل الأحداث' },
+    tabs: { overview: 'نظرة عامة', verifications: 'التحقق', disputes: 'الشكايات', reports: 'التبليغات', bookings: 'الحجوزات', pricing: 'التسعير', services: 'الخدمات والمدن', users: 'المستخدمون', audit: 'سجل الأحداث' },
     forbidden: 'هذه الصفحة للإدارة فقط.',
     users: 'المستخدمون',
     requests: 'الطلبات',
@@ -213,7 +213,7 @@ export const deliveryFr: DeliveryDictionary = {
   },
   admin: {
     title: 'Administration',
-    tabs: { overview: "Vue d'ensemble", verifications: 'Vérifications', disputes: 'Litiges', bookings: 'Réservations', pricing: 'Tarification', services: 'Services et villes', users: 'Utilisateurs', audit: "Journal d'audit" },
+    tabs: { overview: "Vue d'ensemble", verifications: 'Vérifications', disputes: 'Litiges', reports: 'Signalements', bookings: 'Réservations', pricing: 'Tarification', services: 'Services et villes', users: 'Utilisateurs', audit: "Journal d'audit" },
     forbidden: "Page réservée à l'administration.",
     users: 'Utilisateurs',
     requests: 'Demandes',

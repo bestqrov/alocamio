@@ -37,6 +37,8 @@ const envSchema = z.object({
   VOICE_AUDIO_RETENTION_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   /** Voice notes (transcripts) that were never confirmed are deleted after this many days. */
   VOICE_NOTE_RETENTION_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  /** A conversation is deleted this many days after its last message, once its transport is over. */
+  CHAT_RETENTION_DAYS: z.coerce.number().int().min(30).max(1095).default(180),
   /** Speech-to-text. 'none' = users type or correct the text themselves (always available). */
   STT_PROVIDER: z.enum(['none', 'openai_compatible']).default('none'),
   /** Full URL of an OpenAI-compatible /audio/transcriptions endpoint. */

@@ -6,9 +6,10 @@ import { madToCentimes } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
-import type { OfferList, OfferView } from '@/lib/types';
+import type { OfferList, OfferView, Unread } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
+import { ChatLink } from './ChatLink';
 import { OfferCard } from './OfferCard';
 
 const OPEN = ['PUBLISHED', 'OFFERS_RECEIVED', 'NEGOTIATING'];
@@ -17,6 +18,7 @@ const OPEN = ['PUBLISHED', 'OFFERS_RECEIVED', 'NEGOTIATING'];
 export function OffersPanel({ locale, t, requestId, status, onChanged }: { locale: Locale; t: Dictionary; requestId: string; status: string; onChanged: () => void }) {
   const o = t.offers;
   const { data, reload } = useLoad<OfferList>(`/requests/${requestId}/offers`, locale);
+  const { data: chats } = useLoad<Unread>('/conversations/unread', locale);
   const [mode, setMode] = useState<{ id: string; kind: 'accept' | 'counter' | 'reject' } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,6 +73,7 @@ export function OffersPanel({ locale, t, requestId, status, onChanged }: { local
       {data && offers.length === 0 && <p className="muted">{o.noneYet}</p>}
       {sorted.map((offer) => (
         <OfferCard key={offer.id} locale={locale} t={t} offer={offer}>
+          {(offer.status === 'PENDING' || offer.status === 'EXPIRED' || offer.status === 'ACCEPTED') && <ChatLink locale={locale} t={t} offerId={offer.id} unread={chats?.byOffer[offer.id]} />}
           {open && offer.status === 'PENDING' && (
             <div className="stack">
               {mode?.id !== offer.id && (

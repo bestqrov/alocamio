@@ -68,6 +68,13 @@ Where the project stands, production setup and next steps: [docs/PROJECT_STATUS.
     - Pilot indicators: share of requests with an offer, time to the first offer, completions.
     - Verification queues, disputes, bookings, versioned pricing rules, user suspension with a reason, and the audit log.
     - Support staff can read. Decisions are admin-only, enforced by the API.
+- **Messages and password recovery** are done:
+  - A customer and a carrier can write to each other as soon as that carrier has made an offer; the offer is the conversation. Company managers answer for the company, and the assigned driver joins once there is a booking.
+  - Before the booking, phone numbers and e-mails are removed before the message is stored, including a number cut into several messages. Numbers written out in words are not detected: that is what reports are for. Voice messages are possible only after the booking, because a number said aloud cannot be hidden.
+  - One side cannot send more than `MAX_UNANSWERED_MESSAGES` without an answer before the booking. People get one notification per conversation until they read it, without its content.
+  - Writing stops when the offer is closed, or `CHAT_OPEN_DAYS_AFTER_END` days after the transport ends. A conversation is deleted `CHAT_RETENTION_DAYS` (180 by default) after its last message, unless its transport, a dispute or a report is still open.
+  - Staff can read a conversation only after one side reports it. Each reading is in the audit log.
+  - Forgotten password: the user asks on the login page, an administrator contacts the number or e-mail on the account and gives a one-time code (8 digits, 30 minutes, 5 tries, stored hashed). All sessions end, and two-factor sign-in still applies. Staff accounts cannot be reset this way. No SMS or e-mail provider is connected.
 - **Phase 8 (Hardening & Pilot)** is done:
   - **Two-factor sign-in (TOTP)** works with any authenticator app.
     - Secrets are encrypted at rest with AES-256-GCM (`MFA_ENCRYPTION_KEY`). Each code is accepted only once, and 8 single-use recovery codes are stored as hashes.

@@ -144,6 +144,7 @@ It keeps `KEEP_DAYS` days of backups (14 by default).
   - addresses;
   - carrier and vehicle documents;
   - voice notes, which are kept only with consent and deleted after 24 h for audio and 30 days for unconfirmed notes;
+  - messages between customer and carrier, with their recordings, deleted 180 days after the last one (`CHAT_RETENTION_DAYS`) once the transport is over, and read by staff only after a report;
   - one-time locations.
 - The privacy notice must list:
   - each retention period;

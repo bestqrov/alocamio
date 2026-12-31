@@ -11,6 +11,11 @@ export type AuditAction =
   | 'auth.mfa.disabled'
   | 'auth.mfa.failure'
   | 'auth.mfa.recovery_used'
+  | 'auth.password.reset_requested'
+  | 'auth.password.reset'
+  | 'auth.password.reset_failure'
+  | 'auth.password.changed'
+  | 'admin.password_reset.issued'
   | 'auth.logout'
   | 'auth.refresh.reuse_detected'
   | 'admin.role.granted'
@@ -81,7 +86,10 @@ export type AuditAction =
   | 'dispute.opened'
   | 'dispute.attachment_added'
   | 'dispute.resolved'
-  | 'review.created';
+  | 'review.created'
+  | 'message.reported'
+  | 'admin.conversation.accessed'
+  | 'admin.message_report.resolved';
 
 export interface AuditEntry {
   action: AuditAction;

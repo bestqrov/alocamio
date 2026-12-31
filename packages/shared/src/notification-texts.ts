@@ -22,6 +22,8 @@ export const NOTIFICATION_TEXTS: Record<NotificationLocale, Record<NotificationT
     'review.received': 'وصلك تقييم جديد',
     'cargo.match': 'حمولة جديدة تناسب مركبتك',
     'cargo.nearby': 'طلب جديد في منطقة عملك',
+    'message.received': 'وصلتك رسالة جديدة',
+    'account.password_changed': 'تغيرت كلمة مرور حسابك. إذا لم تكن أنت، اتصل بالإدارة فوراً',
     'document.expiring': 'وثيقة ستنتهي قريباً',
     'document.expired': 'وثيقة انتهت صلاحيتها',
   },
@@ -43,6 +45,8 @@ export const NOTIFICATION_TEXTS: Record<NotificationLocale, Record<NotificationT
     'review.received': 'Nouvelle évaluation reçue',
     'cargo.match': 'Nouveau chargement compatible avec votre véhicule',
     'cargo.nearby': 'Nouvelle demande dans votre zone de travail',
+    'message.received': 'Vous avez reçu un nouveau message',
+    'account.password_changed': 'Votre mot de passe a été changé. Si ce n’est pas vous, contactez vite l’administration',
     'document.expiring': 'Document bientôt expiré',
     'document.expired': 'Document expiré',
   },
@@ -106,6 +110,7 @@ export function notificationText(locale: NotificationLocale, type: string, data:
 
 /** Where a notification leads: the booking once there is one, else the request; for a document, the page to renew it. */
 export function notificationPath(locale: NotificationLocale, data: Data): string | null {
+  if (typeof data.conversationId === 'string') return `/${locale}/messages/${data.conversationId}`;
   if (typeof data.bookingId === 'string') return `/${locale}/bookings/${data.bookingId}`;
   if (typeof data.requestId === 'string') return `/${locale}/requests/${data.requestId}`;
   if (typeof data.vehicleId === 'string') return `/${locale}/vehicles/${data.vehicleId}`;
