@@ -8,7 +8,7 @@ import type { Dictionary } from '@/i18n/dictionaries';
 import type { BookingSummary, BookingView, Page, RequestItem } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
-import { ItemsTable } from './RequestDetail';
+import { Cargo } from './RequestDetail';
 import { cityLabel } from './RequestsList';
 import { ReturnSuggestionCard } from './ReturnTrip';
 import { BookingActions, DisputeCard, ReviewPanel, Timeline } from './BookingActions';
@@ -114,7 +114,7 @@ export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary
       <ReviewPanel t={t} b={data} onChange={() => void reload()} />
       <Timeline locale={locale} t={t} b={data} />
       <h2>{t.requests.items}</h2>
-      <ItemsTable t={t} items={r.items as RequestItem[]} />
+      <Cargo t={t} items={r.items as RequestItem[]} moving={r.moving} />
     </div>
   );
 }

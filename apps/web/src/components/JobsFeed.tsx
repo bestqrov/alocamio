@@ -9,6 +9,7 @@ import type { City, Feed } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { FitList } from './RequestDetail';
+import { cargoLine } from './MovingForm';
 import { cityLabel } from './RequestsList';
 
 /** Open requests that one of the carrier's verified vehicles can carry. */
@@ -77,7 +78,7 @@ export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
               </Link>
               <p className="muted">
                 {q.serviceType && `${t.services.names[q.serviceType]} · `}
-                {q.totalWeightKg} {t.requests.kg} · {q.items.map((i) => t.cargoCategories[i.category]).join(', ')}
+                {q.moving && '~'}{q.totalWeightKg} {t.requests.kg} · {cargoLine(t, q)}
                 {q.distanceKm != null && ` · ~${q.distanceKm} ${t.requests.km}`}
                 {q.mediaCount > 0 && ` · ${q.mediaCount} ${j.photos}`}
                 {q.items.some((i) => i.requiresRefrigeration) && ' · ❄'}

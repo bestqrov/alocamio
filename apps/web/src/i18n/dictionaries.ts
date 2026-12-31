@@ -8,6 +8,7 @@ import { deliveryAr, deliveryFr } from './delivery-dict';
 import { securityAr, securityFr } from './security-dict';
 import { servicesAr, servicesFr } from './services-dict';
 import { availabilityAr, availabilityFr } from './availability-dict';
+import { movingAr, movingFr } from './moving-dict';
 import { landingAr, landingFr } from './landing-dict';
 
 const ar = {
@@ -20,6 +21,7 @@ const ar = {
   ...landingAr,
   ...servicesAr,
   ...availabilityAr,
+  ...movingAr,
   meta: { title: 'ألو كاميو — النقل ببساطة', description: 'منصة تربط الزبناء بالناقلين في المغرب' },
   nav: { home: 'الرئيسية', login: 'تسجيل الدخول', register: 'إنشاء حساب', account: 'حسابي', otherLocale: 'Français' },
   home: {
@@ -220,6 +222,7 @@ const fr: Dictionary = {
   ...landingFr,
   ...servicesFr,
   ...availabilityFr,
+  ...movingFr,
   meta: { title: 'ALO CAMIO — Le transport, simplement', description: 'La plateforme qui relie clients et transporteurs au Maroc' },
   nav: { home: 'Accueil', login: 'Connexion', register: 'Créer un compte', account: 'Mon compte', otherLocale: 'العربية' },
   home: {

@@ -14,7 +14,7 @@ import {
   type reviseOfferSchema,
   type FitProblem,
 } from '@alocamio/shared';
-import { Prisma, type CargoItem, type City, type Offer, type OfferEvent, type OfferStatus, type RequestStatus, type TransportRequest, type Vehicle } from '../generated/prisma/client';
+import { Prisma, type CargoItem, type MovingDetails, type City, type Offer, type OfferEvent, type OfferStatus, type RequestStatus, type TransportRequest, type Vehicle } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -28,7 +28,7 @@ type CreateOffer = z.output<typeof createOfferSchema>;
 type ReviseOffer = z.output<typeof reviseOfferSchema>;
 type CounterOffer = z.output<typeof counterOfferSchema>;
 type Tx = Prisma.TransactionClient;
-type RequestWithItems = TransportRequest & { items: CargoItem[] };
+type RequestWithItems = TransportRequest & { items: CargoItem[]; moving: MovingDetails | null };
 
 const HOUR = 3_600_000;
 const OPEN = OPEN_REQUEST_STATUSES as readonly RequestStatus[];
@@ -144,7 +144,7 @@ export class OffersService {
 
   private async lockRequest(tx: Tx, requestId: string): Promise<RequestWithItems> {
     await tx.$queryRaw`SELECT id FROM transport_requests WHERE id = ${requestId}::uuid FOR UPDATE`;
-    const r = await tx.transportRequest.findUnique({ where: { id: requestId }, include: { items: true } });
+    const r = await tx.transportRequest.findUnique({ where: { id: requestId }, include: { items: true, moving: true } });
     if (!r) throw new NotFoundException('request_not_found');
     return r;
   }
@@ -164,7 +164,7 @@ export class OffersService {
   }
 
   private assertFits(vehicle: Vehicle, r: RequestWithItems, tolerated: readonly FitProblem[] = []): void {
-    const fit = cargoFit(vehicle, { preferredVehicleCategory: r.preferredVehicleCategory, items: r.items });
+    const fit = cargoFit(vehicle, { preferredVehicleCategory: r.preferredVehicleCategory, items: r.items, moving: r.moving });
     const problems = fit.problems.filter((p) => !tolerated.includes(p));
     if (problems.length) throw new UnprocessableEntityException({ message: 'vehicle_not_compatible', problems });
   }
@@ -371,8 +371,8 @@ export class OffersService {
 
         const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: offer.vehicleId } });
         await this.assertCarrierStillEligible(tx, offer, vehicle);
-        // Offers made before vehicles had to state their size stay valid: the carrier saw the load and committed to it.
-        this.assertFits(vehicle, request, ['vehicle_dimensions_missing']);
+        // What the vehicle's page says may have changed or been incomplete: the carrier saw the load and committed to it.
+        this.assertFits(vehicle, request, ['vehicle_dimensions_missing', 'moving_not_offered']);
 
         let reservedKg = 0;
         let segment: { routeFrom: number; routeTo: number } | null = null;

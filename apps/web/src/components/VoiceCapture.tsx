@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { CARGO_CATEGORIES, COLD_CARGO_CATEGORIES, VEHICLE_CATEGORIES } from '@alocamio/shared/constants';
-import { moroccoToday } from '@alocamio/shared/rules';
+import { CARGO_CATEGORIES, COLD_CARGO_CATEGORIES, MOVING_SIZE_M3, VEHICLE_CATEGORIES } from '@alocamio/shared/constants';
+import { moroccoToday, movingWeightKg } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
@@ -169,8 +169,9 @@ export function VoiceCapture({ locale, t, purpose, onDone }: { locale: Locale; t
     const num = (k: string) => (f.get(k) ? Number(f.get(k)) : null);
     await run(async () => {
       if (purpose === 'REQUEST') {
-        const weightKg = num('weightKg');
         const category = String(f.get('category') || '');
+        // A move is measured by its volume, asked in the form that follows.
+        const weightKg = num('weightKg') ?? (category === 'MOVING' ? movingWeightKg(MOVING_SIZE_M3.FEW) : null);
         const draft = {
           pickupCityId: num('pickupCityId'),
           dropoffCityId: num('dropoffCityId'),

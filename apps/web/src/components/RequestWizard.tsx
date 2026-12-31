@@ -1,20 +1,21 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CargoItemInput, RequestDraftInput } from '@alocamio/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CargoItemInput, MovingInput, RequestDraftInput } from '@alocamio/shared';
 import {
-  CARGO_CATEGORIES,
-  COLD_CARGO_CATEGORIES,
+  CARGO_PURPOSES,
+  LIGHT_LOAD_MAX_KG,
   LOADING_RESPONSIBILITIES,
   MAX_CARGO_ITEMS,
   MAX_FLEXIBLE_DAYS,
-  QUANTITY_UNITS,
+  MOVING_SIZE_M3,
+  PURPOSE_CATEGORIES,
+  PURPOSE_UNIT,
   VEHICLE_CATEGORIES,
-  VEHICLE_MAX_DIMENSION_CM,
-  VEHICLE_MAX_WEIGHT_KG,
+  type CargoPurpose,
 } from '@alocamio/shared/constants';
-import { moroccoToday, needsDimensions, publishProblems, serviceTypeOf, suggestVehicle } from '@alocamio/shared/rules';
+import { moroccoToday, movingWeightKg, needsDimensions, publishProblems, purposeOf, serviceTypeOf, suggestVehicle } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api, ApiError } from '@/lib/api';
@@ -24,11 +25,17 @@ import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { MediaGallery } from './MediaGallery';
 import { EstimateCard } from './EstimateCard';
+import { CargoItemFields, coldFor, isCold } from './CargoItemFields';
+import { MovingForm } from './MovingForm';
 
 type Item = CargoItemInput;
-const isCold = (c: string) => (COLD_CARGO_CATEGORIES as readonly string[]).includes(c);
 
-const blankItem = (): Item => ({ category: 'FURNITURE', description: '', quantity: 1, quantityUnit: 'PIECE', weightKg: 0, weightIsEstimate: true, dimensionsAreEstimate: true });
+const blankItem = (purpose: CargoPurpose = 'GOODS'): Item => {
+  const category = PURPOSE_CATEGORIES[purpose][0]!;
+  return { category, description: '', quantity: 1, quantityUnit: PURPOSE_UNIT[purpose], weightKg: 0, weightIsEstimate: true, dimensionsAreEstimate: true, requiresRefrigeration: isCold(category) };
+};
+const NEW_MOVING: MovingInput = { kind: 'FULL', size: null, volumeM3: null, pickupFloor: null, dropoffFloor: null, helpers: 0 };
+const ICONS: Record<CargoPurpose, string> = { MOVING: '🏠', FURNITURE: '🛋️', PARCEL: '📦', BUILDING: '🧱', FARM: '🥕', COLD: '❄️', GOODS: '🚚' };
 
 const numOrNull = (v: string): number | null => (v.trim() === '' ? null : Number(v));
 
@@ -54,15 +61,17 @@ function toDraft(r: OwnerRequest): RequestDraftInput {
     notes: r.notes,
     declaresRestrictedGoods: r.declaresRestrictedGoods,
     items: r.items.map(({ position: _p, ...i }) => i),
+    moving: r.moving,
   };
 }
 
 const storage = () => window.localStorage;
 const isNetwork = (e: unknown) => e instanceof ApiError && e.status === 0;
-const transport = {
-  create: (d: RequestDraftInput) => api.post<OwnerRequest>('/requests', d),
-  replace: (id: string, d: RequestDraftInput) => api.put<OwnerRequest>(`/requests/${id}`, d),
-};
+/** What the server receives: a line the customer has not started is left out, and a missing description says the category. */
+const sendable = (d: RequestDraftInput, t: Dictionary): RequestDraftInput => ({
+  ...d,
+  items: d.items?.filter((i) => i.weightKg || i.description.trim()).map((i) => (i.description.trim().length > 1 ? i : { ...i, description: t.cargoCategories[i.category] })),
+});
 
 /** Step-by-step request form. Every change is kept on the device first, so nothing is lost offline. */
 export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary; id?: string }) {
@@ -74,7 +83,16 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [changing, setChanging] = useState(false);
   const syncing = useRef(false);
+
+  const transport = useMemo(
+    () => ({
+      create: (d: RequestDraftInput) => api.post<OwnerRequest>('/requests', sendable(d, t)),
+      replace: (rid: string, d: RequestDraftInput) => api.put<OwnerRequest>(`/requests/${rid}`, sendable(d, t)),
+    }),
+    [t],
+  );
 
   // Initial state: the device copy wins while it has unsent changes; otherwise the server's.
   useEffect(() => {
@@ -92,7 +110,12 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
         if (!alive) return;
         if (server.status !== 'DRAFT') return router.replace(`/${locale}/requests/${id}`);
         setMedia(server.media);
-        setLocal(saved?.requestId === id && saved.dirty ? saved : writeDraft(storage(), { requestId: id, draft: toDraft(server), step: saved?.requestId === id ? saved.step : 0, dirty: false }));
+        if (saved?.requestId === id && saved.dirty) return setLocal(saved);
+        const draft = toDraft(server);
+        // What to transport was chosen, but nothing about it filled in yet.
+        const purpose = saved?.requestId === id ? saved.purpose : undefined;
+        if (!draft.items?.length && purpose) draft.items = [blankItem(purpose)];
+        setLocal(writeDraft(storage(), { requestId: id, draft, step: saved?.requestId === id ? saved.step : 0, dirty: false, purpose }));
       } catch (err) {
         if (saved?.requestId === id) setLocal(saved);
         else setMessage({ kind: 'error', text: errorMessage(t, err) });
@@ -128,7 +151,7 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
       syncing.current = false;
       setBusy(false);
     }
-  }, [id, locale, r, router, t]);
+  }, [id, locale, r, router, t, transport]);
 
   // Back online: send what was kept on the device.
   useEffect(() => {
@@ -150,8 +173,10 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
   const pickupCity = cityOf(draft?.pickupCityId);
   const service = serviceTypeOf(pickupCity, cityOf(draft?.dropoffCityId), draft?.preferredVehicleCategory);
   const notOpenYet = !!service && !!pickupCity && !pickupCity.services.includes(service);
-  const suggested = suggestVehicle(totalWeight, service, items);
-  const problems = draft ? publishProblems({ ...draft, flexibleDays: draft.flexibleDays ?? 0, needsLoading: !!draft.needsLoading, needsUnloading: !!draft.needsUnloading, declaresRestrictedGoods: !!draft.declaresRestrictedGoods, items: items as never }, moroccoToday()) : [];
+  const suggested = suggestVehicle(totalWeight, service, items, draft?.moving?.volumeM3 ?? 0);
+  const isMoving = items.some((i) => i.category === 'MOVING');
+  const purpose = isMoving ? 'MOVING' : purposeOf(items[0]?.category);
+  const problems = draft ? publishProblems({ ...draft, flexibleDays: draft.flexibleDays ?? 0, needsLoading: !!draft.needsLoading, needsUnloading: !!draft.needsUnloading, declaresRestrictedGoods: !!draft.declaresRestrictedGoods, items: sendable(draft, t).items as never, moving: draft.moving as never }, moroccoToday()) : [];
 
   if (!local || !draft) return message ? <p className="error" role="alert">{message.text}</p> : <p>{t.account.loading}</p>;
 
@@ -159,6 +184,48 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
   const cityName = (c: City) => (locale === 'ar' ? c.nameAr : c.nameFr);
   const asksSize = (it: Item) => needsDimensions(it, { totalWeightKg: totalWeight, preferredVehicleCategory: draft.preferredVehicleCategory });
   const setItem = (k: number, patch: Partial<Item>) => update({ items: items.map((it, j) => (j === k ? { ...it, ...patch } : it)) });
+
+  /** The move sets its own cargo line: weight from the volume, and who carries from the number of helpers. */
+  function setMoving(moving: MovingInput) {
+    const labels: string[] = Object.values(t.moving.kinds);
+    const carried = (moving.helpers ?? 0) > 0;
+    update({
+      moving,
+      items: items.map((i) =>
+        i.category === 'MOVING'
+          ? { ...i, weightKg: movingWeightKg(moving.volumeM3 ?? MOVING_SIZE_M3.FEW), weightIsEstimate: true, description: !i.description || labels.includes(i.description) ? t.moving.kinds[moving.kind] : i.description }
+          : i,
+      ),
+      needsLoading: carried,
+      needsUnloading: carried,
+      loadingBy: carried ? 'CARRIER' : null,
+    });
+  }
+
+  function choose(next: CargoPurpose) {
+    setChanging(false);
+    setMessage(null);
+    if (next === purpose) return;
+    if (next === 'MOVING') {
+      update({
+        items: [{ ...blankItem('MOVING'), description: t.moving.kinds.FULL, weightKg: movingWeightKg(MOVING_SIZE_M3.FEW) }],
+        moving: NEW_MOVING,
+        preferredVehicleCategory: null,
+        needsLoading: false,
+        needsUnloading: false,
+        loadingBy: null,
+      });
+    } else {
+      const [first, ...others] = items.filter((i) => i.category !== 'MOVING');
+      const category = PURPOSE_CATEGORIES[next][0]!;
+      update({
+        items: [first ? { ...first, category, quantityUnit: PURPOSE_UNIT[next], ...coldFor(category, first.category) } : blankItem(next), ...others],
+        moving: null,
+        ...(isMoving ? { needsLoading: false, needsUnloading: false, loadingBy: null } : {}),
+      });
+    }
+    setLocal((cur) => (cur ? writeDraft(storage(), { ...cur, purpose: next }) : cur));
+  }
 
   function locate(which: 'pickup' | 'dropoff') {
     if (!navigator.geolocation) return setMessage({ kind: 'error', text: r.locationDenied });
@@ -234,6 +301,31 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
     );
   };
 
+  // The first question. Everything after it depends on the answer.
+  if (step < 2 && (!purpose || changing))
+    return (
+      <div className="stack">
+        <h2 id="purpose">{t.purpose.question}</h2>
+        <div className="purposes" role="group" aria-labelledby="purpose">
+          {CARGO_PURPOSES.map((p) => (
+            <button key={p} type="button" className="card purpose" aria-pressed={p === purpose} onClick={() => choose(p)}>
+              <span aria-hidden="true">{ICONS[p]}</span>
+              <strong>{t.purpose.names[p]}</strong>
+              <small className="muted">{t.purpose.hints[p]}</small>
+            </button>
+          ))}
+        </div>
+        {changing && (
+          <button type="button" className="button" onClick={() => setChanging(false)}>
+            {t.common.cancel}
+          </button>
+        )}
+      </div>
+    );
+
+  // Nobody needs help to load a small parcel.
+  const asksLoading = !isMoving && (purpose !== 'PARCEL' || totalWeight > LIGHT_LOAD_MAX_KG || !!draft.needsLoading || !!draft.needsUnloading);
+
   return (
     <div className="stack">
       <ol className="steps" aria-label={r.new}>
@@ -247,6 +339,17 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
       </ol>
 
       {local.dirty && <p className="muted">{r.pendingSync}</p>}
+
+      {step < 2 && purpose && (
+        <p className="card row">
+          <span>
+            {t.purpose.chosen}: <strong>{t.purpose.names[purpose]}</strong>
+          </span>
+          <button type="button" className="button small" onClick={() => setChanging(true)}>
+            {t.purpose.change}
+          </button>
+        </p>
+      )}
 
       {service && (
         <p className="card">
@@ -289,119 +392,44 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
 
       {step === 1 && (
         <>
-          {items.map((it, k) => (
-            <fieldset className="card form" key={k}>
-              <legend className="big">
-                {r.items} {k + 1}
-              </legend>
-              <label>
-                {r.itemCategory}
-                <select value={it.category} onChange={(e) => {
-                    const category = e.target.value as Item['category'];
-                    // Frozen goods and fish travel cold: tick it, and untick it when leaving them. The customer can still change it.
-                    const cold = isCold(category) ? { requiresRefrigeration: true } : isCold(it.category) ? { requiresRefrigeration: false, minTempC: null, maxTempC: null } : {};
-                    setItem(k, { category, ...cold });
-                  }}>
-                  {CARGO_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {t.cargoCategories[c]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {r.description}
-                <input value={it.description} maxLength={300} onChange={(e) => setItem(k, { description: e.target.value })} required />
-              </label>
-              <div className="grid3">
-                <label>
-                  {r.quantity}
-                  <input type="number" inputMode="numeric" min={1} value={it.quantity || ''} onChange={(e) => setItem(k, { quantity: Number(e.target.value) })} />
-                </label>
-                <label>
-                  {r.unit}
-                  <select value={it.quantityUnit} onChange={(e) => setItem(k, { quantityUnit: e.target.value as Item['quantityUnit'] })}>
-                    {QUANTITY_UNITS.map((u) => (
-                      <option key={u} value={u}>
-                        {t.units[u]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {r.weight}
-                  <input type="number" inputMode="numeric" min={1} max={VEHICLE_MAX_WEIGHT_KG} value={it.weightKg || ''} onChange={(e) => setItem(k, { weightKg: Number(e.target.value) })} />
-                </label>
-              </div>
-              <label className="choice">
-                <input type="checkbox" checked={it.weightIsEstimate ?? true} onChange={(e) => setItem(k, { weightIsEstimate: e.target.checked })} />
-                {r.weightIsEstimate}
-              </label>
-              <fieldset className="grid3">
-                <legend>
-                  {r.dimensions} {!asksSize(it) && <small>{t.common.optional}</small>}
-                </legend>
-                {(['lengthCm', 'widthCm', 'heightCm'] as const).map((d) => (
-                  <label key={d}>
-                    {r[d === 'lengthCm' ? 'length' : d === 'widthCm' ? 'width' : 'height']}
-                    <input type="number" inputMode="numeric" min={1} max={VEHICLE_MAX_DIMENSION_CM} value={it[d] ?? ''} onChange={(e) => setItem(k, { [d]: numOrNull(e.target.value) })} />
-                  </label>
-                ))}
-              </fieldset>
-              {asksSize(it) && <small className="muted">{r.dimensionsHint}</small>}
-              <label className="choice">
-                <input type="checkbox" checked={it.dimensionsAreEstimate ?? true} onChange={(e) => setItem(k, { dimensionsAreEstimate: e.target.checked })} />
-                {r.dimensionsAreEstimate}
-              </label>
-              <label className="choice">
-                <input type="checkbox" checked={!!it.fragile} onChange={(e) => setItem(k, { fragile: e.target.checked })} />
-                {r.fragile}
-              </label>
-              <label className="choice">
-                <input
-                  type="checkbox"
-                  checked={!!it.requiresRefrigeration}
-                  onChange={(e) => setItem(k, { requiresRefrigeration: e.target.checked, ...(e.target.checked ? {} : { minTempC: null, maxTempC: null }) })}
-                />
-                {r.requiresRefrigeration}
-              </label>
-              {isCold(it.category) && <p className="muted">{t.services.coldAuto}</p>}
-              {it.requiresRefrigeration && (
-                <div className="grid3">
-                  <label>
-                    {r.minTemp}
-                    <input type="number" min={-40} max={40} value={it.minTempC ?? ''} onChange={(e) => setItem(k, { minTempC: numOrNull(e.target.value) })} />
-                  </label>
-                  <label>
-                    {r.maxTemp}
-                    <input type="number" min={-40} max={40} value={it.maxTempC ?? ''} onChange={(e) => setItem(k, { maxTempC: numOrNull(e.target.value) })} />
-                  </label>
-                </div>
-              )}
-              <label>
-                {r.specialHandling} <small>{t.common.optional}</small>
-                <input value={it.specialHandling ?? ''} maxLength={300} onChange={(e) => setItem(k, { specialHandling: e.target.value })} />
-              </label>
-              <button type="button" className="button small danger" onClick={() => update({ items: items.filter((_, j) => j !== k) })}>
-                {r.removeItem}
-              </button>
-            </fieldset>
-          ))}
-          {items.length < MAX_CARGO_ITEMS && (
-            <button type="button" className="button" onClick={() => update({ items: [...items, blankItem()] })}>
+          {isMoving && (
+            <MovingForm
+              t={t}
+              moving={draft.moving ?? NEW_MOVING}
+              heavy={items.find((i) => i.category === 'MOVING')?.specialHandling ?? ''}
+              onChange={setMoving}
+              onHeavy={(text) => setItem(items.findIndex((i) => i.category === 'MOVING'), { specialHandling: text })}
+            />
+          )}
+          {items.map((it, k) =>
+            it.category === 'MOVING' ? null : (
+              <CargoItemFields
+                key={k}
+                t={t}
+                item={it}
+                title={items.length > 1 ? `${r.items} ${k + 1}` : r.items}
+                categories={k === 0 && purpose ? PURPOSE_CATEGORIES[purpose] : undefined}
+                asksSize={asksSize(it)}
+                onChange={(patch) => setItem(k, patch)}
+                onRemove={items.length > 1 ? () => update({ items: items.filter((_, j) => j !== k) }) : undefined}
+              />
+            ),
+          )}
+          {!isMoving && items.length < MAX_CARGO_ITEMS && (
+            <button type="button" className="button" onClick={() => update({ items: [...items, blankItem(purpose ?? undefined)] })}>
               + {r.addItem}
             </button>
           )}
-          <p className="card">
+          {(!isMoving || !!draft.moving?.volumeM3) && <p className="card">
             <span>
-              {r.totalWeight}: <strong>{totalWeight} {r.kg}</strong>
+              {r.totalWeight}: <strong>{isMoving && '~'}{totalWeight} {r.kg}</strong>
             </span>
             {suggested && (
               <span className="muted">
                 {r.suggestedVehicle}: {t.categories[suggested]}
               </span>
             )}
-          </p>
+          </p>}
         </>
       )}
 
@@ -411,22 +439,22 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
             {r.preferredVehicle}
             <select value={draft.preferredVehicleCategory ?? ''} onChange={(e) => update({ preferredVehicleCategory: (e.target.value || null) as RequestDraftInput['preferredVehicleCategory'] })}>
               <option value="">{r.anyVehicle}</option>
-              {VEHICLE_CATEGORIES.map((c) => (
+              {VEHICLE_CATEGORIES.filter((c) => !isMoving || c !== 'MOTORCYCLE').map((c) => (
                 <option key={c} value={c}>
                   {t.categories[c]}
                 </option>
               ))}
             </select>
           </label>
-          <label className="choice">
+          {asksLoading && <><label className="choice">
             <input type="checkbox" checked={!!draft.needsLoading} onChange={(e) => update({ needsLoading: e.target.checked })} />
             {r.needsLoading}
           </label>
           <label className="choice">
             <input type="checkbox" checked={!!draft.needsUnloading} onChange={(e) => update({ needsUnloading: e.target.checked })} />
             {r.needsUnloading}
-          </label>
-          {(draft.needsLoading || draft.needsUnloading) && (
+          </label></>}
+          {asksLoading && (draft.needsLoading || draft.needsUnloading) && (
             <label>
               {r.loadingBy}
               <select value={draft.loadingBy ?? ''} onChange={(e) => update({ loadingBy: (e.target.value || null) as RequestDraftInput['loadingBy'] })}>
@@ -454,7 +482,10 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
 
       {step === 3 &&
         (local.requestId ? (
-          <MediaGallery t={t} requestId={local.requestId} media={media} onChange={setMedia} editable />
+          <>
+            {isMoving && <p className="card">📷 {t.moving.photosHint}</p>}
+            <MediaGallery t={t} requestId={local.requestId} media={media} onChange={setMedia} editable />
+          </>
         ) : (
           <p className="muted">{r.mediaNeedsSave}</p>
         ))}
@@ -506,6 +537,8 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
             className="button primary"
             disabled={busy}
             onClick={async () => {
+              if (step === 1 && items.some((i) => !i.weightKg)) return setMessage({ kind: 'error', text: t.purpose.weightMissing });
+              setMessage(null);
               // Photos need the draft to exist on the server.
               if (step === 2 && !local.requestId && !(await sync())) return;
               // The review shows the reference price of what the server has, so send pending edits first.

@@ -140,7 +140,7 @@ export class MatchingService {
   }
 
   private reasons(source: { vehicle: Vehicle; acceptedCategories: string[]; isReturn?: boolean }, availableKg: number, r: FullRequest, pair: PairRow): MatchReason[] | null {
-    const fit = cargoFit(source.vehicle, { preferredVehicleCategory: r.preferredVehicleCategory, items: r.items });
+    const fit = cargoFit(source.vehicle, { preferredVehicleCategory: r.preferredVehicleCategory, items: r.items, moving: r.moving });
     if (!fit.fits) return null;
     const reasons: MatchReason[] = [
       pair.dropoff_off_m === null

@@ -308,6 +308,8 @@ model Vehicle {
   cargoWidthCm     Int?                  @map("cargo_width_cm")
   cargoHeightCm    Int?                  @map("cargo_height_cm")
   refrigerated     Boolean               @default(false)
+  /// Stated by the carrier: moves only reach these vehicles.
+  offersMoving     Boolean               @default(false) @map("offers_moving")
   minTempC         Int?                  @map("min_temp_c") @db.SmallInt
   maxTempC         Int?                  @map("max_temp_c") @db.SmallInt
   status           VehicleStatus         @default(PENDING_VERIFICATION)
@@ -526,6 +528,7 @@ model TransportRequest {
   pricing     PricingCalculation[]
 
   voiceNote VoiceNote?
+  moving    MovingDetails?
 
   @@index([customerId, createdAt])
   @@index([status, pickupDate])
@@ -533,6 +536,44 @@ model TransportRequest {
   @@index([dropoffCityId])
   @@index([serviceType])
   @@map("transport_requests")
+}
+
+enum MovingKind {
+  FULL
+  PARTIAL
+  FURNITURE
+  OFFICE
+}
+
+enum MovingSize {
+  FEW
+  ROOM_1
+  ROOMS_2
+  ROOMS_3
+  ROOMS_4
+}
+
+/// House or office move, beside its cargo item of category MOVING. Requests made before this table have none.
+model MovingDetails {
+  requestId       String      @id @map("request_id") @db.Uuid
+  kind            MovingKind
+  /// The answer the volume started from; null when typed directly.
+  size            MovingSize?
+  /// Declared by the customer, always an estimate.
+  volumeM3        Int?        @map("volume_m3") @db.SmallInt
+  /// 0 = ground floor
+  pickupFloor     Int?        @map("pickup_floor") @db.SmallInt
+  pickupElevator  Boolean     @default(false) @map("pickup_elevator")
+  dropoffFloor    Int?        @map("dropoff_floor") @db.SmallInt
+  dropoffElevator Boolean     @default(false) @map("dropoff_elevator")
+  /// People the carrier should bring to carry.
+  helpers         Int         @default(0) @db.SmallInt
+  packing         Boolean     @default(false)
+  dismantling     Boolean     @default(false)
+
+  request TransportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("moving_details")
 }
 
 model CargoItem {

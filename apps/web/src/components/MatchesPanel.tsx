@@ -8,6 +8,7 @@ import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { MatchReasons } from './EstimateCard';
 import { dateTime } from './OfferCard';
+import { cargoLine } from './MovingForm';
 import { cityLabel } from './RequestsList';
 
 /** Customer: free vehicles near the pickup and announced trips passing by. */
@@ -67,7 +68,7 @@ export function CarrierMatches({ locale, t, source, empty }: { locale: Locale; t
             <span>📅 {q.pickupDate}</span>
           </Link>
           <p className="muted">
-            {q.totalWeightKg} {t.requests.kg} · {q.items.map((i) => t.cargoCategories[i.category]).join(', ')}
+            {q.moving && '~'}{q.totalWeightKg} {t.requests.kg} · {cargoLine(t, q)}
           </p>
           <MatchReasons t={t} reasons={reasons} />
         </li>

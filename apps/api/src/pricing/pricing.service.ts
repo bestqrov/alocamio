@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { VEHICLE_CATEGORY_TYPICAL_MAX_KG, estimatePrice, pricingConfigSchema, type PriceEstimate, type PriceInput, type PricingConfig } from '@alocamio/shared';
-import { Prisma, type CargoItem, type PricingCalculation, type PricingRuleSet, type TransportRequest } from '../generated/prisma/client';
+import { Prisma, type CargoItem, type MovingDetails, type PricingCalculation, type PricingRuleSet, type TransportRequest } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -20,8 +20,12 @@ export interface EstimateView {
   computedAt?: Date;
 }
 
-export function priceInput(r: TransportRequest & { items: CargoItem[] }, distanceKm: number | null): PriceInput {
+export function priceInput(r: TransportRequest & { items: CargoItem[]; moving: MovingDetails | null }, distanceKm: number | null): PriceInput {
+  const m = r.moving;
+  const stairs = !!m && ((!!m.pickupFloor && !m.pickupElevator) || (!!m.dropoffFloor && !m.dropoffElevator));
   return {
+    movingM3: m?.volumeM3 ?? null,
+    movingExtras: !!m && (m.helpers > 0 || m.packing || m.dismantling || stairs),
     distanceKm,
     preferredVehicleCategory: r.preferredVehicleCategory,
     serviceType: r.serviceType,

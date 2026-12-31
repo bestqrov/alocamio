@@ -8,9 +8,10 @@ import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
 import { clearDraft } from '@/lib/request-draft';
 import { whatsappLink } from '@alocamio/shared/voice';
-import type { Fit, OwnerRequest, RequestItem, RequestView } from '@/lib/types';
+import type { Fit, Moving, OwnerRequest, RequestItem, RequestView } from '@/lib/types';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
+import { MovingSummary } from './MovingForm';
 import { MediaGallery } from './MediaGallery';
 import { cityLabel } from './RequestsList';
 import { OffersPanel } from './OffersPanel';
@@ -53,6 +54,17 @@ export function ItemsTable({ t, items }: { t: Dictionary; items: RequestItem[] }
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A move shows its own card; its cargo line would add nothing. */
+export function Cargo({ t, items, moving }: { t: Dictionary; items: RequestItem[]; moving: Moving | null }) {
+  const others = moving ? items.filter((i) => i.category !== 'MOVING') : items;
+  return (
+    <>
+      {moving && <MovingSummary t={t} moving={moving} heavy={items.find((i) => i.category === 'MOVING')?.specialHandling} />}
+      {others.length > 0 && <ItemsTable t={t} items={others} />}
+    </>
   );
 }
 
@@ -140,7 +152,7 @@ export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           </p>
         )}
         <p>
-          {r.totalWeight}: <strong>{data.totalWeightKg} {r.kg}</strong>
+          {r.totalWeight}: <strong>{data.moving && '~'}{data.totalWeightKg} {r.kg}</strong>
         </p>
         {data.preferredVehicleCategory && (
           <p className="muted">
@@ -177,7 +189,7 @@ export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary
       )}
 
       <h2>{r.items}</h2>
-      <ItemsTable t={t} items={data.items} />
+      <Cargo t={t} items={data.items} moving={data.moving} />
       <MediaGallery t={t} requestId={data.id} media={data.media} />
 
       {data.view === 'carrier' && <CarrierOfferPanel locale={locale} t={t} requestId={data.id} fits={data.fits} />}

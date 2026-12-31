@@ -16,6 +16,8 @@ Where the project stands, production setup and next steps: [docs/PROJECT_STATUS.
 - **Phase 3 (Cargo & Requests)** is done:
   - Customers build a transport request step by step: route by city (with an optional one-time location), date and time window, cargo lines with weight and size marked as estimated or confirmed, refrigeration, fragility and handling needs.
   - Drafts are kept on the device first, so nothing is lost offline. They are sent to the server when the connection comes back.
+  - The form first asks what is being moved, then shows only the fields that matter for it.
+  - A house or office move states its kind, size (by number of rooms), floors and lifts, helpers, packing and dismantling. The volume suggested from the size, and the weight worked out from it (`MOVING_SIZE_M3`, `MOVING_KG_PER_M3`), are indicative values to review with real movers. Moves reach only vehicles whose owner turned on the moving service; it is off by default, also for vehicles that existed before.
   - Up to 8 photos and one 30-second video per request. Photos are re-encoded to WebP, which removes EXIF and GPS. Videos have their metadata boxes erased.
   - Publishing needs an explicit confirmation and a complete request. Restricted or dangerous goods cannot be published.
   - Every status change goes through one state service and is recorded with its actor, its old and new status and its reason. The straight-line distance is computed with PostGIS.

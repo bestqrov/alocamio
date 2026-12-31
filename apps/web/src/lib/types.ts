@@ -1,5 +1,5 @@
 import type { DisputeReason } from '@alocamio/shared/constants';
-import type { CargoCategory, LoadingResponsibility, QuantityUnit, RequestStatus, VehicleCategory as VC } from '@alocamio/shared/constants';
+import type { CargoCategory, LoadingResponsibility, MovingKind, MovingSize, QuantityUnit, RequestStatus, VehicleCategory as VC } from '@alocamio/shared/constants';
 import type { FitNote, PublishProblem } from '@alocamio/shared/rules';
 import type { CompanyMemberRole, ServiceType, VehicleBodyType, VehicleCategory, VehicleDocumentType, VerificationStatus } from '@alocamio/shared/constants';
 
@@ -30,6 +30,7 @@ export interface Vehicle {
   cargoWidthCm: number | null;
   cargoHeightCm: number | null;
   refrigerated: boolean;
+  offersMoving: boolean;
   minTempC: number | null;
   maxTempC: number | null;
   status: VehicleStatus;
@@ -98,6 +99,19 @@ export interface CityOption extends City {
   services: ServiceType[];
 }
 
+export interface Moving {
+  kind: MovingKind;
+  size: MovingSize | null;
+  volumeM3: number | null;
+  pickupFloor: number | null;
+  pickupElevator: boolean;
+  dropoffFloor: number | null;
+  dropoffElevator: boolean;
+  helpers: number;
+  packing: boolean;
+  dismantling: boolean;
+}
+
 export interface RequestItem {
   position: number;
   category: CargoCategory;
@@ -155,6 +169,7 @@ interface RequestCommon {
   distanceKm: number | null;
   publishedAt: string | null;
   items: RequestItem[];
+  moving: Moving | null;
   media: RequestMedia[];
 }
 
@@ -353,7 +368,7 @@ export type EstimateFactor =
   | { code: 'vehicle_category'; category: VC; suggested: boolean }
   | { code: 'refrigeration' | 'fragile' | 'special_handling' | 'cargo_category' | 'urgent'; percent: number }
   | { code: 'loading' | 'unloading'; centimes: number }
-  | { code: 'minimum_fare' | 'tolls_not_included' };
+  | { code: 'minimum_fare' | 'tolls_not_included' | 'moving_extras_not_included' };
 
 export interface Estimate {
   available: boolean;

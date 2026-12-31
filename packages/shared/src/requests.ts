@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { paginationSchema } from './auth';
 import {
+  MAX_FLOOR,
+  MAX_MOVING_HELPERS,
+  MAX_MOVING_M3,
+  MIN_FLOOR,
+  MOVING_KINDS,
+  MOVING_SIZES,
   CARGO_CATEGORIES,
   LOADING_RESPONSIBILITIES,
   MAX_CARGO_ITEMS,
@@ -58,6 +64,27 @@ export const cargoItemSchema = z
 export type CargoItemInput = z.input<typeof cargoItemSchema>;
 export type CargoItem = z.output<typeof cargoItemSchema>;
 
+const floor = z.number().int().min(MIN_FLOOR).max(MAX_FLOOR).nullable().optional();
+
+/** House or office move. Its size is a volume; the floors tell the carrier how much carrying there is. 0 = ground floor. */
+export const movingSchema = z
+  .object({
+    kind: z.enum(MOVING_KINDS),
+    size: z.enum(MOVING_SIZES).nullable().optional(),
+    volumeM3: z.number().int().min(1).max(MAX_MOVING_M3).nullable().optional(),
+    pickupFloor: floor,
+    pickupElevator: z.boolean().default(false),
+    dropoffFloor: floor,
+    dropoffElevator: z.boolean().default(false),
+    /** People the carrier should bring to carry. */
+    helpers: z.number().int().min(0).max(MAX_MOVING_HELPERS).default(0),
+    packing: z.boolean().default(false),
+    dismantling: z.boolean().default(false),
+  })
+  .strict();
+export type MovingInput = z.input<typeof movingSchema>;
+export type MovingDetails = z.output<typeof movingSchema>;
+
 /**
  * A draft can be saved incomplete (e.g. offline, step by step). Completeness is checked at publish time
  * by `publishProblems`, which the web app also uses to show a checklist.
@@ -85,6 +112,7 @@ export const requestDraftSchema = z
     /** Restricted or dangerous goods are not opened automatically (spec §4): such requests cannot be published. */
     declaresRestrictedGoods: z.boolean().default(false),
     items: z.array(cargoItemSchema).max(MAX_CARGO_ITEMS).default([]),
+    moving: movingSchema.nullable().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {

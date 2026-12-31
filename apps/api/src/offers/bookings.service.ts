@@ -3,6 +3,7 @@ import type { Pagination } from '@alocamio/shared';
 import type { City, Prisma } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
+import { movingView } from '../requests/requests.service';
 import { PartiesService } from './parties.service';
 import { isoDate } from './trips.service';
 
@@ -12,6 +13,7 @@ const INCLUDE = {
       pickupCity: true,
       dropoffCity: true,
       items: { orderBy: { position: 'asc' } },
+      moving: true,
       events: { orderBy: { createdAt: 'asc' }, select: { fromStatus: true, toStatus: true, reason: true, createdAt: true, actorId: true } },
     },
   },
@@ -104,6 +106,7 @@ export class BookingsService {
         totalWeightKg: r.totalWeightKg,
         distanceKm: r.distanceKm,
         items: r.items.map(({ id: _i, requestId: _r, ...i }) => i),
+        moving: movingView(r.moving),
       },
       vehicle: { id: b.vehicle.id, category: b.vehicle.category, plateNumber: b.vehicle.plateNumber, make: b.vehicle.make, model: b.vehicle.model, refrigerated: b.vehicle.refrigerated },
       carrier,

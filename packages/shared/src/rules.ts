@@ -4,8 +4,11 @@ import {
   BULKY_CARGO_CATEGORIES,
   DOCUMENT_REMINDER_DAYS,
   LIGHT_LOAD_MAX_KG,
+  MOVING_KG_PER_M3,
+  PURPOSE_CATEGORIES,
   VEHICLE_CATEGORY_TYPICAL_BOX_CM,
   VEHICLE_CATEGORY_TYPICAL_MAX_KG,
+  type CargoPurpose,
   type ServiceType,
   type VehicleCategory,
   type VehicleDocumentType,
@@ -19,6 +22,8 @@ export type PublishProblem =
   | 'pickup_date_in_past'
   | 'items_required'
   | 'dimensions_required'
+  | 'moving_details_required'
+  | 'moving_floors_required'
   | 'restricted_goods_not_supported'
   | 'loading_responsibility_required';
 
@@ -34,6 +39,14 @@ export function needsDimensions(item: { category: string; quantityUnit: string }
   return load.totalWeightKg > LIGHT_LOAD_MAX_KG || (!!load.preferredVehicleCategory && load.preferredVehicleCategory !== 'MOTORCYCLE');
 }
 
+/** The first answer of the form, read back from the cargo. */
+export function purposeOf(category: string | null | undefined): CargoPurpose | null {
+  return (Object.keys(PURPOSE_CATEGORIES) as CargoPurpose[]).find((k) => includes(PURPOSE_CATEGORIES[k], category)) ?? null;
+}
+
+/** The weight of a move, always an estimate drawn from its volume. */
+export const movingWeightKg = (volumeM3: number): number => Math.max(1, Math.round(volumeM3 * MOVING_KG_PER_M3));
+
 /** What still prevents publishing. `today` is the Morocco-local date (YYYY-MM-DD). Empty = publishable. */
 export function publishProblems(d: Partial<RequestDraft>, today: string): PublishProblem[] {
   const p: PublishProblem[] = [];
@@ -45,6 +58,10 @@ export function publishProblems(d: Partial<RequestDraft>, today: string): Publis
   else {
     const load = { totalWeightKg: d.items.reduce((s, i) => s + (Number(i.weightKg) || 0), 0), preferredVehicleCategory: d.preferredVehicleCategory };
     if (d.items.some((i) => needsDimensions(i, load) && !sortedDims(i.lengthCm, i.widthCm, i.heightCm))) p.push('dimensions_required');
+  }
+  if (d.moving || d.items?.some((i) => i.category === 'MOVING')) {
+    if (!d.moving?.volumeM3 || !d.items?.some((i) => i.category === 'MOVING')) p.push('moving_details_required');
+    else if (d.moving.pickupFloor == null || d.moving.dropoffFloor == null) p.push('moving_floors_required');
   }
   if (d.declaresRestrictedGoods) p.push('restricted_goods_not_supported');
   if ((d.needsLoading || d.needsUnloading) && !d.loadingBy) p.push('loading_responsibility_required');
@@ -74,6 +91,8 @@ export interface FitVehicle {
   category: string;
   maxWeightKg: number;
   bodyType?: string | null;
+  /** The carrier does house and office moves with it. */
+  offersMoving?: boolean;
   cargoLengthCm?: number | null;
   cargoWidthCm?: number | null;
   cargoHeightCm?: number | null;
@@ -100,6 +119,8 @@ export interface FitItem {
 export interface FitLoad {
   preferredVehicleCategory?: string | null;
   items: readonly FitItem[];
+  /** Set for a house or office move, whose size is a volume. Older requests of that category have none. */
+  moving?: { volumeM3: number | null } | null;
 }
 
 export type FitProblem =
@@ -112,9 +133,10 @@ export type FitProblem =
   | 'over_capacity_volume'
   | 'category_mismatch'
   | 'body_not_suitable'
-  | 'vehicle_dimensions_missing';
+  | 'vehicle_dimensions_missing'
+  | 'moving_not_offered';
 
-export type FitNote = 'weight_within_capacity' | 'refrigerated' | 'category_match' | 'category_differs' | 'dimensions_fit' | 'dimensions_unverified' | 'body_unverified' | 'open_body';
+export type FitNote = 'weight_within_capacity' | 'refrigerated' | 'category_match' | 'category_differs' | 'dimensions_fit' | 'dimensions_unverified' | 'body_unverified' | 'open_body' | 'volume_fits' | 'offers_moving';
 
 export interface FitResult {
   fits: boolean;
@@ -132,8 +154,8 @@ const sortedDims = (l?: number | null, w?: number | null, h?: number | null): nu
 const volume = (d: readonly number[]) => d[0]! * d[1]! * d[2]!;
 
 /** Do the measured pieces go in this space? Only certain refusals: a piece is too long, or they are bigger than the space itself. */
-function boxProblem(box: readonly number[], items: readonly Pick<FitItem, 'lengthCm' | 'widthCm' | 'heightCm' | 'quantity'>[]): 'item_too_large' | 'over_capacity_volume' | null {
-  let total = 0;
+function boxProblem(box: readonly number[], items: readonly Pick<FitItem, 'lengthCm' | 'widthCm' | 'heightCm' | 'quantity'>[], extraM3 = 0): 'item_too_large' | 'over_capacity_volume' | null {
+  let total = extraM3 * 1_000_000;
   for (const i of items) {
     const dims = sortedDims(i.lengthCm, i.widthCm, i.heightCm);
     if (!dims) continue;
@@ -197,15 +219,21 @@ export function cargoFit(vehicle: FitVehicle, load: FitLoad): FitResult {
   const box = sortedDims(vehicle.cargoLengthCm, vehicle.cargoWidthCm, vehicle.cargoHeightCm);
   const measured = load.items.filter((i) => sortedDims(i.lengthCm, i.widthCm, i.heightCm));
   // Sizes we were not given, where they matter. A bag has none worth asking.
-  const unmeasured = load.items.some((i) => i.category && i.quantityUnit !== 'BAG' && !measured.includes(i));
-  if (measured.length) {
+  const movingM3 = load.moving?.volumeM3 ?? 0;
+  const unmeasured = load.items.some((i) => i.category && i.quantityUnit !== 'BAG' && !(movingM3 && i.category === 'MOVING') && !measured.includes(i));
+  if (measured.length || movingM3) {
     // Few motorcycles have a declared box: the usual one stands in for it.
     const space = box ?? (vehicle.category === 'MOTORCYCLE' ? VEHICLE_CATEGORY_TYPICAL_BOX_CM.MOTORCYCLE : null);
-    const problem = space && boxProblem(space, measured);
+    const problem = space && boxProblem(space, measured, movingM3);
     if (!space) problems.push('vehicle_dimensions_missing');
     else if (problem) problems.push(problem);
-    else notes.push(unmeasured ? 'dimensions_unverified' : 'dimensions_fit');
+    else notes.push(unmeasured ? 'dimensions_unverified' : measured.length ? 'dimensions_fit' : 'volume_fits');
   } else if (unmeasured) notes.push('dimensions_unverified');
+
+  if (load.moving) {
+    if (vehicle.offersMoving) notes.push('offers_moving');
+    else problems.push('moving_not_offered');
+  }
 
   if (load.items.some((i) => !bodySuits(vehicle, i, load.preferredVehicleCategory))) problems.push('body_not_suitable');
   else if (!vehicle.bodyType && includes(BODY_REQUIRED_CATEGORIES, vehicle.category)) notes.push('body_unverified');
@@ -440,6 +468,10 @@ export interface SizedItem {
 }
 
 export interface PriceInput {
+  /** Volume of a house or office move. */
+  movingM3?: number | null;
+  /** Helpers, packing, dismantling or carrying up the stairs: agreed with the carrier, never priced here. */
+  movingExtras?: boolean;
   distanceKm: number | null;
   preferredVehicleCategory: string | null;
   totalWeightKg: number;
@@ -457,6 +489,7 @@ export type PriceFactor =
   | { code: 'refrigeration' | 'fragile' | 'special_handling' | 'cargo_category' | 'urgent'; percent: number }
   | { code: 'loading' | 'unloading'; centimes: number }
   | { code: 'minimum_fare' }
+  | { code: 'moving_extras_not_included' }
   | { code: 'tolls_not_included' };
 
 export type PriceEstimate =
@@ -471,13 +504,13 @@ const CITY_ONLY: readonly string[] = ['MOTORCYCLE', 'TRIPORTEUR'];
 export const suggestOrder = (service?: ServiceType | null): readonly VehicleCategory[] => (service === 'INTERCITY' ? SUGGEST_ORDER.filter((c) => !CITY_ONLY.includes(c)) : SUGGEST_ORDER);
 
 /** Does the cargo usually go in this class? A large object of unknown size, or a house move, never goes by motorcycle. */
-function classHolds(c: VehicleCategory, items: readonly SizedItem[]): boolean {
+function classHolds(c: VehicleCategory, items: readonly SizedItem[], movingM3 = 0): boolean {
   if (c === 'MOTORCYCLE' && items.some((i) => i.category === 'MOVING' || (includes(BULKY_CARGO_CATEGORIES, i.category) && !sortedDims(i.lengthCm, i.widthCm, i.heightCm)))) return false;
-  return !boxProblem(VEHICLE_CATEGORY_TYPICAL_BOX_CM[c], items);
+  return !boxProblem(VEHICLE_CATEGORY_TYPICAL_BOX_CM[c], items, movingM3);
 }
 
-export function suggestVehicle(totalWeightKg: number, service?: ServiceType | null, items: readonly SizedItem[] = []): VehicleCategory | undefined {
-  return totalWeightKg > 0 ? suggestOrder(service).find((c) => VEHICLE_CATEGORY_TYPICAL_MAX_KG[c] >= totalWeightKg && classHolds(c, items)) : undefined;
+export function suggestVehicle(totalWeightKg: number, service?: ServiceType | null, items: readonly SizedItem[] = [], movingM3 = 0): VehicleCategory | undefined {
+  return totalWeightKg > 0 ? suggestOrder(service).find((c) => VEHICLE_CATEGORY_TYPICAL_MAX_KG[c] >= totalWeightKg && classHolds(c, items, movingM3)) : undefined;
 }
 
 const pct = (v: number, p: number) => Math.round((v * (100 + p)) / 100);
@@ -499,7 +532,7 @@ export function estimatePrice(
   if (!category) {
     // Smallest class that can carry the weight and the size and that the admin has priced.
     const fitting: readonly VehicleCategory[] = cold ? ['REFRIGERATED_TRUCK'] : suggestOrder(input.serviceType);
-    const candidates = fitting.filter((c) => (typicalMaxKg[c] ?? 0) >= input.totalWeightKg && classHolds(c, input.items));
+    const candidates = fitting.filter((c) => (typicalMaxKg[c] ?? 0) >= input.totalWeightKg && classHolds(c, input.items, input.movingM3 ?? 0));
     if (!candidates.length) return { available: false, reason: 'no_vehicle_class' };
     category = candidates.find((c) => config.categories[c]) ?? null;
     if (!category) return { available: false, reason: 'category_not_priced' };
@@ -545,6 +578,7 @@ export function estimatePrice(
     price += config.unloadingFeeCentimes;
     factors.push({ code: 'unloading', centimes: config.unloadingFeeCentimes });
   }
+  if (input.movingExtras) factors.push({ code: 'moving_extras_not_included' });
   factors.push({ code: 'tolls_not_included' });
 
   const suggestedCentimes = round10Mad(price);
@@ -635,3 +669,6 @@ export const needsCargoBox = (v: { category?: string; bodyType?: string | null }
 export function vehicleMissing(v: { category: string; bodyType?: string | null; cargoLengthCm?: number | null; cargoWidthCm?: number | null; cargoHeightCm?: number | null }): { box: boolean; body: boolean } {
   return { box: needsCargoBox(v) && !sortedDims(v.cargoLengthCm, v.cargoWidthCm, v.cargoHeightCm), body: !v.bodyType && includes(BODY_REQUIRED_CATEGORIES, v.category) };
 }
+
+/** Could this vehicle do house moves? Not a motorcycle, nor a body made for bulk goods. */
+export const canOfferMoving = (v: { category: string; bodyType?: string | null }): boolean => v.category !== 'MOTORCYCLE' && !['TIPPER', 'TANKER', 'LIVESTOCK'].includes(v.bodyType ?? '');

@@ -29,6 +29,7 @@ export const pricingAr = {
       unloading: 'التفريغ +{amount}',
       minimum_fare: 'الحد الأدنى للسعر',
       tolls_not_included: 'لا يشمل الطريق السيار والرسوم',
+      moving_extras_not_included: 'لا يشمل العمال والتغليف والفك والصعود بالدرج: يحددها الناقل في عرضه',
     },
   },
   matching: {
@@ -82,6 +83,7 @@ export const pricingFr: PricingDictionary = {
       unloading: 'Déchargement +{amount}',
       minimum_fare: 'Tarif minimum',
       tolls_not_included: 'Autoroute et frais non inclus',
+      moving_extras_not_included: 'Porteurs, emballage, démontage et étages sans ascenseur non inclus : le transporteur les précise dans son offre',
     },
   },
   matching: {

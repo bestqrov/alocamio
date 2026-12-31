@@ -84,6 +84,8 @@ const vehicleFields = z.object({
   cargoWidthCm: dimension.nullable().optional(),
   cargoHeightCm: dimension.nullable().optional(),
   refrigerated: z.boolean().default(false),
+  /** Does house and office moves. The carrier's own statement: changing it needs no new review. */
+  offersMoving: z.boolean().optional(),
   minTempC: temperature.nullable().optional(),
   maxTempC: temperature.nullable().optional(),
 });

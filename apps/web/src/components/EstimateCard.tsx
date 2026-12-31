@@ -19,6 +19,7 @@ function factorText(t: Dictionary, f: EstimateFactor, locale: Locale): string {
       return fill(F[f.code], { amount: formatMad(f.centimes, locale) });
     case 'minimum_fare':
     case 'tolls_not_included':
+    case 'moving_extras_not_included':
       return F[f.code];
     default:
       return fill(F[f.code], { p: f.percent });

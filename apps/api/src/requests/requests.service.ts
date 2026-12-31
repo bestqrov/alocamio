@@ -11,7 +11,7 @@ import {
   type RequestDraft,
   type ServiceType,
 } from '@alocamio/shared';
-import type { CargoItem, City, MediaAsset, Prisma, RequestStatus, TransportRequest, Vehicle } from '../generated/prisma/client';
+import type { CargoItem, City, MediaAsset, MovingDetails, Prisma, RequestStatus, TransportRequest, Vehicle } from '../generated/prisma/client';
 import type { AuthUser } from '../common/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -21,11 +21,12 @@ import { RequestStateService } from './request-state.service';
 import { closePendingOffers } from './close-offers';
 import { PricingService, priceInput, type EstimateView } from '../pricing/pricing.service';
 
-export type FullRequest = TransportRequest & { items: CargoItem[]; media: MediaAsset[]; pickupCity: City | null; dropoffCity: City | null };
+export type FullRequest = TransportRequest & { items: CargoItem[]; media: MediaAsset[]; moving: MovingDetails | null; pickupCity: City | null; dropoffCity: City | null };
 
 export const FULL_INCLUDE = {
   items: { orderBy: { position: 'asc' } },
   media: { orderBy: { createdAt: 'asc' } },
+  moving: true,
   pickupCity: true,
   dropoffCity: true,
 } as const satisfies Prisma.TransportRequestInclude;
@@ -86,6 +87,15 @@ function requestColumns(d: RequestDraft, serviceType: ServiceType | null) {
   };
 }
 
+/** Nothing here identifies the customer: a floor without its address is safe to show before a booking. */
+export function movingView(m: MovingDetails | null) {
+  if (!m) return null;
+  const { requestId: _r, ...rest } = m;
+  return rest;
+}
+
+const movingCreate = (d: RequestDraft) => (d.moving ? { moving: { create: d.moving } } : {});
+
 function publicItem(i: CargoItem) {
   const { id: _id, requestId: _r, ...rest } = i;
   return rest;
@@ -103,6 +113,7 @@ function asDraft(r: FullRequest): Partial<RequestDraft> {
     loadingBy: r.loadingBy,
     declaresRestrictedGoods: r.declaresRestrictedGoods,
     items: r.items as unknown as RequestDraft['items'],
+    moving: movingView(r.moving),
   };
 }
 
@@ -222,6 +233,7 @@ export class RequestsService {
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       items: r.items.map(publicItem),
+      moving: movingView(r.moving),
       media: this.media(r.media),
       problems: r.status === 'DRAFT' ? publishProblems(asDraft(r), moroccoToday()) : [],
     };
@@ -251,6 +263,7 @@ export class RequestsService {
       distanceKm: r.distanceKm,
       publishedAt: r.publishedAt,
       items: r.items.map((i) => ({ ...publicItem(i), description: redactContacts(i.description), specialHandling: i.specialHandling ? redactContacts(i.specialHandling) : null })),
+      moving: movingView(r.moving),
       media: this.media(r.media),
     };
   }
@@ -284,7 +297,7 @@ export class RequestsService {
     const serviceType = await this.serviceOf(d);
     const r = await this.prisma.$transaction(async (tx) => {
       const created = await tx.transportRequest.create({
-        data: { ...requestColumns(d, serviceType), customerId: user.id, items: { createMany: { data: itemRows(d.items) } } },
+        data: { ...requestColumns(d, serviceType), customerId: user.id, items: { createMany: { data: itemRows(d.items) } }, ...movingCreate(d) },
       });
       await tx.requestStatusEvent.create({ data: { requestId: created.id, fromStatus: null, toStatus: 'DRAFT', actorId: user.id } });
       await this.audit.log({ action: 'request.created', actorId: user.id, entityType: 'request', entityId: created.id, ip }, tx);
@@ -301,7 +314,8 @@ export class RequestsService {
       const { status } = await this.lockOwn(tx, user, id);
       if (status !== 'DRAFT') throw new ConflictException('request_not_editable');
       await tx.cargoItem.deleteMany({ where: { requestId: id } });
-      await tx.transportRequest.update({ where: { id }, data: { ...requestColumns(d, serviceType), items: { createMany: { data: itemRows(d.items) } } } });
+      await tx.movingDetails.deleteMany({ where: { requestId: id } });
+      await tx.transportRequest.update({ where: { id }, data: { ...requestColumns(d, serviceType), items: { createMany: { data: itemRows(d.items) } }, ...movingCreate(d) } });
       await this.audit.log({ action: 'request.updated', actorId: user.id, entityType: 'request', entityId: id, ip }, tx);
       return this.loadFull(tx, id);
     });

@@ -2,7 +2,7 @@
 // without a browser. Only the draft being edited is kept, on the user's own device, and removed once sent.
 // Nothing secret goes here (no tokens); addresses are the user's own and are cleared on logout.
 
-import type { RequestDraftInput } from '@alocamio/shared';
+import type { CargoPurpose, RequestDraftInput } from '@alocamio/shared';
 
 export const DRAFT_KEY = 'ac_request_draft_v1';
 
@@ -13,6 +13,8 @@ export interface LocalDraft {
   step: number;
   /** True while the device has changes the server has not received. */
   dirty: boolean;
+  /** What the customer said they want to move, kept until a first line of cargo says it. */
+  purpose?: CargoPurpose;
   updatedAt: string;
 }
 

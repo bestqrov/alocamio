@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { BODY_REQUIRED_CATEGORIES, TRAILER_CATEGORIES, VEHICLE_BODY_TYPES, VEHICLE_CATEGORIES, VEHICLE_MAX_DIMENSION_CM, VEHICLE_MAX_GROSS_KG, VEHICLE_MAX_WEIGHT_KG, type VehicleCategory } from '@alocamio/shared/constants';
-import { needsCargoBox } from '@alocamio/shared/rules';
+import { canOfferMoving, needsCargoBox } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
@@ -29,6 +29,7 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
   const [bodyType, setBodyType] = useState<string>(vehicle?.bodyType ?? '');
   const bodyRequired = (BODY_REQUIRED_CATEGORIES as readonly string[]).includes(category);
   const boxRequired = needsCargoBox({ category, bodyType: hasBody ? bodyType : null });
+  const canMove = canOfferMoving({ category, bodyType: hasBody ? bodyType : null });
   const canTow = (TRAILER_CATEGORIES as readonly string[]).includes(category);
   const refrigerated = category === 'REFRIGERATED_TRUCK' || (!isMoto && coldChecked);
   const x = t.vehicleMore;
@@ -52,6 +53,7 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
       cargoWidthCm: num(f, 'cargoWidthCm'),
       cargoHeightCm: num(f, 'cargoHeightCm'),
       refrigerated,
+      offersMoving: canMove && f.get('offersMoving') === 'on',
       minTempC: refrigerated ? num(f, 'minTempC') : null,
       maxTempC: refrigerated ? num(f, 'maxTempC') : null,
     };
@@ -149,6 +151,16 @@ export function VehicleForm({ locale, t, vehicle, onSaved }: { locale: Locale; t
         </label>
       </fieldset>
       {boxRequired && <small className="muted">{t.vehicles.dimensionsHint}</small>}
+      {canMove && (
+        <label className="choice">
+          <input type="checkbox" name="offersMoving" defaultChecked={vehicle?.offersMoving} />
+          <span>
+            🏠 {t.moving.offer}
+            <br />
+            <small className="muted">{t.moving.offerHint}</small>
+          </span>
+        </label>
+      )}
       {!isMoto && (
         <label className="choice">
           <input type="checkbox" checked={refrigerated} disabled={category === 'REFRIGERATED_TRUCK'} onChange={(e) => setColdChecked(e.target.checked)} />

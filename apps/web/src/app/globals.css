@@ -1081,3 +1081,31 @@ body:has(.acct) > .topbar { display: none; }
 .grid3 > label { min-width: 0; }
 .grid3 input { min-width: 0; max-width: 100%; }
 button.tag { font: inherit; font-size: 0.9rem; color: inherit; background: #fff; cursor: pointer; }
+
+/* First question of a request: what to transport */
+.purposes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+
+.purpose {
+  background: var(--bg);
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.purpose > span {
+  font-size: 1.8rem;
+  line-height: 1.2;
+}
+
+.purpose[aria-pressed='true'],
+.purpose:hover {
+  border-color: var(--green);
+}

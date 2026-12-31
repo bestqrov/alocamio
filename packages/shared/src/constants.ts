@@ -149,6 +149,36 @@ export const VEHICLE_CATEGORY_TYPICAL_BOX_CM: Record<VehicleCategory, readonly [
   REFRIGERATED_TRUCK: [720, 240, 230],
 };
 
+// ---------- Moving (رحيل): a service some vehicles offer, not a vehicle class ----------
+
+export const MOVING_KINDS = ['FULL', 'PARTIAL', 'FURNITURE', 'OFFICE'] as const;
+export type MovingKind = (typeof MOVING_KINDS)[number];
+export const MOVING_SIZES = ['FEW', 'ROOM_1', 'ROOMS_2', 'ROOMS_3', 'ROOMS_4'] as const;
+export type MovingSize = (typeof MOVING_SIZES)[number];
+/** Indicative volume per size, as a starting point the customer can correct. */
+export const MOVING_SIZE_M3: Record<MovingSize, number> = { FEW: 4, ROOM_1: 10, ROOMS_2: 18, ROOMS_3: 28, ROOMS_4: 40 };
+/** Indicative weight of household goods: nobody weighs a flat, so the weight follows the volume and stays an estimate. */
+export const MOVING_KG_PER_M3 = 120;
+export const MAX_MOVING_M3 = 150;
+export const MAX_MOVING_HELPERS = 10;
+export const MIN_FLOOR = -3;
+export const MAX_FLOOR = 60;
+
+/** What the customer wants to move, asked first: the form then shows only what matters for it. */
+export const CARGO_PURPOSES = ['MOVING', 'FURNITURE', 'PARCEL', 'BUILDING', 'FARM', 'COLD', 'GOODS'] as const;
+export type CargoPurpose = (typeof CARGO_PURPOSES)[number];
+/** Every cargo category belongs to exactly one purpose; the first one is the default. */
+export const PURPOSE_CATEGORIES: Record<CargoPurpose, readonly CargoCategory[]> = {
+  MOVING: ['MOVING'],
+  FURNITURE: ['FURNITURE', 'APPLIANCES'],
+  PARCEL: ['PARCELS'],
+  BUILDING: ['CONSTRUCTION_MATERIALS'],
+  FARM: ['FRESH_PRODUCE', 'AGRICULTURAL'],
+  COLD: ['FISH_SEAFOOD', 'FROZEN'],
+  GOODS: ['OTHER', 'FOOD_DRY', 'TEXTILES', 'MACHINERY'],
+};
+export const PURPOSE_UNIT: Record<CargoPurpose, QuantityUnit> = { MOVING: 'OTHER', FURNITURE: 'PIECE', PARCEL: 'BOX', BUILDING: 'BAG', FARM: 'CRATE', COLD: 'CRATE', GOODS: 'PALLET' };
+
 /** Above this total weight a load no longer goes by motorcycle, so its size is needed to choose the vehicle. */
 export const LIGHT_LOAD_MAX_KG = VEHICLE_CATEGORY_TYPICAL_MAX_KG.MOTORCYCLE;
 /** Often light but large: the size is asked for at any weight. */
