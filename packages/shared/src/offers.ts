@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CARGO_CATEGORIES, DEFAULT_AVAILABILITY_HOURS, DEFAULT_DETOUR_KM, DEFAULT_OFFER_VALIDITY_HOURS, MAX_AVAILABILITY_HOURS, MAX_DETOUR_KM, MAX_FLEXIBLE_DAYS, MAX_OFFER_VALIDITY_HOURS, MAX_PRICE_CENTIMES, MAX_TRIP_STOPS, MIN_PRICE_CENTIMES, TRIP_STATUSES, VEHICLE_MAX_WEIGHT_KG } from './constants';
+import { CARGO_CATEGORIES, DEFAULT_AVAILABILITY_HOURS, DEFAULT_DETOUR_KM, DEFAULT_OFFER_VALIDITY_HOURS, DEFAULT_WORK_AREA_KM, MAX_AVAILABILITY_HOURS, MAX_DETOUR_KM, MAX_FLEXIBLE_DAYS, MAX_OFFER_VALIDITY_HOURS, MAX_PRICE_CENTIMES, MAX_TRIP_STOPS, MIN_PRICE_CENTIMES, TRIP_STATUSES, VEHICLE_MAX_WEIGHT_KG, WORK_AREA_RADII_KM } from './constants';
 import { paginationSchema } from './auth';
 
 const text = (max: number) =>
@@ -124,6 +124,17 @@ export const updateAvailabilitySchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: 'nothing_to_update' })
   .refine(positionComplete, { path: ['lat'], message: 'position_incomplete' });
+
+const radius = z.number().int().refine((n) => (WORK_AREA_RADII_KM as readonly number[]).includes(n), { message: 'invalid_radius' });
+
+/** Where a carrier works. Omitted company = the carrier's own vehicles. */
+export const createWorkAreaSchema = z
+  .object({ companyId: z.uuid().nullable().optional(), cityId, radiusKm: radius.default(DEFAULT_WORK_AREA_KM), intercity: z.boolean().default(false) })
+  .strict();
+export const updateWorkAreaSchema = z
+  .object({ radiusKm: radius.optional(), intercity: z.boolean().optional(), alerts: z.boolean().optional() })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, { message: 'nothing_to_update' });
 
 export const reasonSchema = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
 

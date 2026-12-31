@@ -4,6 +4,7 @@ import {
   BULKY_CARGO_CATEGORIES,
   DOCUMENT_REMINDER_DAYS,
   LIGHT_LOAD_MAX_KG,
+  MAX_CITY_POSITION_KM,
   MOVING_KG_PER_M3,
   PURPOSE_CATEGORIES,
   VEHICLE_CATEGORY_TYPICAL_BOX_CM,
@@ -172,7 +173,7 @@ const BODY_ONLY_FOR: Partial<Record<string, readonly string[]>> = {
   TANKER: ['AGRICULTURAL', 'OTHER'],
 };
 /** Rain, sun or dust damages these: worth a word when the vehicle is open. */
-const NEEDS_COVER = ['MOVING', 'FURNITURE', 'APPLIANCES', 'FOOD_DRY', 'FRESH_PRODUCE', 'PARCELS', 'TEXTILES'];
+const NEEDS_COVER = ['MOVING', 'FURNITURE', 'APPLIANCES', 'FOOD_DRY', 'FRESH_PRODUCE', 'PARCELS', 'DOCUMENTS', 'SHOPPING', 'TEXTILES'];
 
 function bodySuits(v: FitVehicle, item: FitItem, preferred: string | null | undefined): boolean {
   if (!item.category) return true;
@@ -428,6 +429,27 @@ export function nearestCity<C extends GeoPoint>(cities: readonly C[], at: GeoPoi
   }
   return best;
 }
+
+/**
+ * The city an exact place belongs to: the chosen one while the place is in its zone, else the nearest one. Keeps a pin in
+ * Taroudant from being sold as a local delivery in Agadir. Null when no listed city is near.
+ */
+export function cityOfPlace<C extends GeoPoint & { zone: string }>(cities: readonly C[], chosen: C | null | undefined, at: GeoPoint): C | null {
+  const near = nearestCity(cities, at);
+  if (!near || near.km > MAX_CITY_POSITION_KM) return null;
+  return chosen && chosen.zone === near.city.zone ? chosen : near.city;
+}
+
+export interface WorkAreaLike {
+  city: GeoPoint;
+  radiusKm: number;
+  /** Also wants loads that leave for another city. */
+  intercity: boolean;
+}
+
+/** Does a request start inside this work area? Local ones always count, intercity ones only if the carrier wants them. */
+export const inWorkArea = (area: WorkAreaLike, r: { pickup: GeoPoint; serviceType: string | null }): boolean =>
+  (area.intercity || r.serviceType !== 'INTERCITY') && geoKm(area.city, r.pickup) <= area.radiusKm;
 
 // ---------------------------------------------------------------------------
 // Reference price (spec §7). Rules-based and set by an admin. No market price is invented: without rules or

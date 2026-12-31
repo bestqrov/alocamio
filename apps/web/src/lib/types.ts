@@ -99,6 +99,16 @@ export interface CityOption extends City {
   services: ServiceType[];
 }
 
+/** Where a carrier works without announcing trips. */
+export interface WorkArea {
+  id: string;
+  company: { id: string; name: string } | null;
+  city: City;
+  radiusKm: number;
+  intercity: boolean;
+  alerts: boolean;
+}
+
 export interface Moving {
   kind: MovingKind;
   size: MovingSize | null;

@@ -8,7 +8,8 @@ export const movingAr = {
     names: {
       MOVING: 'رحيل (شاحنة رحيل)',
       FURNITURE: 'أثاث أو أجهزة',
-      PARCEL: 'طرد',
+      PARCEL: 'طرد أو وثائق',
+      SHOPPING: 'مشتريات ومأكولات',
       BUILDING: 'مواد البناء',
       FARM: 'منتجات فلاحية',
       COLD: 'سلع مبردة',
@@ -17,7 +18,8 @@ export const movingAr = {
     hints: {
       MOVING: 'منزل أو مكتب، كامل أو جزئي',
       FURNITURE: 'ثلاجة، صالون، غسالة…',
-      PARCEL: 'علبة أو كرطونة',
+      PARCEL: 'علبة، كرطونة، ظرف…',
+      SHOPPING: 'من متجر أو سوق أو مطعم',
       BUILDING: 'إسمنت، رمل، زليج…',
       FARM: 'خضر، فواكه، أعلاف…',
       COLD: 'سمك، لحوم، مجمدات',
@@ -70,7 +72,8 @@ export const movingFr: MovingDictionary = {
     names: {
       MOVING: 'Déménagement (camion de déménagement)',
       FURNITURE: 'Meubles ou électroménager',
-      PARCEL: 'Colis',
+      PARCEL: 'Colis ou documents',
+      SHOPPING: 'Courses et repas',
       BUILDING: 'Matériaux de construction',
       FARM: 'Produits agricoles',
       COLD: 'Produits frais ou surgelés',
@@ -79,7 +82,8 @@ export const movingFr: MovingDictionary = {
     hints: {
       MOVING: 'Logement ou bureau, complet ou partiel',
       FURNITURE: 'Réfrigérateur, salon, lave-linge…',
-      PARCEL: 'Un paquet ou un carton',
+      PARCEL: 'Paquet, carton, enveloppe…',
+      SHOPPING: 'D’un magasin, marché ou restaurant',
       BUILDING: 'Ciment, sable, carrelage…',
       FARM: 'Légumes, fruits, fourrage…',
       COLD: 'Poisson, viande, surgelés',

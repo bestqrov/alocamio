@@ -146,7 +146,7 @@ export function RequestDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           {data.flexibleDays > 0 && ` · ${r.flexible.replace('{n}', String(data.flexibleDays))}`}
         </p>
         {data.serviceType && <p className="muted">{t.services.names[data.serviceType]}</p>}
-        {data.distanceKm != null && (
+        {!!data.distanceKm && (
           <p className="muted">
             {r.distance}: ~{data.distanceKm} {r.km}
           </p>

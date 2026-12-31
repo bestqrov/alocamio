@@ -132,8 +132,8 @@ export const publishRequestSchema = z.object({ confirmed: z.literal(true) }).str
 
 const cityFilter = z.coerce.number().int().positive().optional();
 
-/** Carrier feed filters. */
-export const availableRequestsQuerySchema = paginationSchema.extend({ pickupCityId: cityFilter, dropoffCityId: cityFilter, serviceType: z.enum(SERVICE_TYPES).optional() }).strict();
+/** Carrier feed filters. `myAreas`: only what starts in one of the carrier's work areas. */
+export const availableRequestsQuerySchema = paginationSchema.extend({ pickupCityId: cityFilter, dropoffCityId: cityFilter, serviceType: z.enum(SERVICE_TYPES).optional(), myAreas: z.enum(['true', 'false']).optional() }).strict();
 
 /** Admin: open or close one service in one city zone (by pickup). */
 export const serviceAreaSchema = z.object({ zone: z.string().trim().min(1).max(40), service: z.enum(SERVICE_TYPES), enabled: z.boolean() }).strict();

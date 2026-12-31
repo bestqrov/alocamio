@@ -8,6 +8,7 @@ import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
 import type { City, Page, Vehicle, VoiceConfig, VoiceField, VoiceNote } from '@/lib/types';
+import { useCities } from '@/lib/use-cities';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { cityLabel } from './RequestsList';
@@ -25,7 +26,7 @@ export function VoiceCapture({ locale, t, purpose, onDone }: { locale: Locale; t
   const v = t.voice;
   const router = useRouter();
   const { data: config } = useLoad<VoiceConfig>('/voice/config', locale);
-  const { data: cities } = useLoad<City[]>('/cities', locale);
+  const cities = useCities(locale);
   const { data: vehicles } = useLoad<Page<Vehicle>>(purpose === 'TRIP' ? '/vehicles?pageSize=100' : null, locale);
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState(false);

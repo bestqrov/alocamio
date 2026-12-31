@@ -9,6 +9,7 @@ import { securityAr, securityFr } from './security-dict';
 import { servicesAr, servicesFr } from './services-dict';
 import { availabilityAr, availabilityFr } from './availability-dict';
 import { movingAr, movingFr } from './moving-dict';
+import { localAr, localFr } from './local-dict';
 import { landingAr, landingFr } from './landing-dict';
 
 const ar = {
@@ -22,6 +23,7 @@ const ar = {
   ...servicesAr,
   ...availabilityAr,
   ...movingAr,
+  ...localAr,
   meta: { title: 'ألو كاميو — النقل ببساطة', description: 'منصة تربط الزبناء بالناقلين في المغرب' },
   nav: { home: 'الرئيسية', login: 'تسجيل الدخول', register: 'إنشاء حساب', account: 'حسابي', otherLocale: 'Français' },
   home: {
@@ -167,6 +169,7 @@ const ar = {
   memberStatus: { INVITED: 'مدعو', ACTIVE: 'نشط' },
   errors: {
     ...requestsAr.requestErrors,
+    ...localAr.localErrors,
     ...offersAr.offerErrors,
     ...voiceAr.voiceErrors,
     ...deliveryAr.deliveryErrors,
@@ -223,6 +226,7 @@ const fr: Dictionary = {
   ...servicesFr,
   ...availabilityFr,
   ...movingFr,
+  ...localFr,
   meta: { title: 'ALO CAMIO — Le transport, simplement', description: 'La plateforme qui relie clients et transporteurs au Maroc' },
   nav: { home: 'Accueil', login: 'Connexion', register: 'Créer un compte', account: 'Mon compte', otherLocale: 'العربية' },
   home: {
@@ -368,6 +372,7 @@ const fr: Dictionary = {
   memberStatus: { INVITED: 'Invité', ACTIVE: 'Actif' },
   errors: {
     ...requestsFr.requestErrors,
+    ...localFr.localErrors,
     ...offersFr.offerErrors,
     ...voiceFr.voiceErrors,
     ...deliveryFr.deliveryErrors,

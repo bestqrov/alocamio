@@ -5,12 +5,14 @@ import { useState } from 'react';
 import { SERVICE_TYPES } from '@alocamio/shared/constants';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
-import type { City, Feed } from '@/lib/types';
+import type { Feed, WorkArea } from '@/lib/types';
+import { useCities } from '@/lib/use-cities';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { FitList } from './RequestDetail';
 import { cargoLine } from './MovingForm';
 import { cityLabel } from './RequestsList';
+import { WorkAreasPanel } from './WorkAreasPanel';
 
 /** Open requests that one of the carrier's verified vehicles can carry. */
 export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
@@ -18,9 +20,12 @@ export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [service, setService] = useState('');
-  const { data: cities } = useLoad<City[]>('/cities', locale);
-  const qs = new URLSearchParams({ pageSize: '50', ...(from ? { pickupCityId: from } : {}), ...(to ? { dropoffCityId: to } : {}), ...(service ? { serviceType: service } : {}) });
-  const { data, error } = useLoad<Feed>(`/requests/available?${qs}`, locale);
+  const [mineOnly, setMineOnly] = useState(false);
+  const cities = useCities(locale);
+  const { data: areas, reload: reloadAreas } = useLoad<{ items: WorkArea[] }>('/work-areas', locale);
+  const inAreas = mineOnly && !!areas?.items.length;
+  const qs = new URLSearchParams({ pageSize: '50', ...(from ? { pickupCityId: from } : {}), ...(to ? { dropoffCityId: to } : {}), ...(service ? { serviceType: service } : {}), ...(inAreas ? { myAreas: 'true' } : {}) });
+  const { data, error, reload } = useLoad<Feed>(`/requests/available?${qs}`, locale);
 
   const select = (value: string, set: (v: string) => void, label: string) => (
     <label>
@@ -38,6 +43,17 @@ export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
 
   return (
     <div className="stack">
+      {areas && (
+        <WorkAreasPanel
+          locale={locale}
+          t={t}
+          cities={cities}
+          items={areas.items}
+          onChanged={async () => {
+            await Promise.all([reloadAreas(), reload()]);
+          }}
+        />
+      )}
       <div className="grid3">
         {select(from, setFrom, j.filterFrom)}
         {select(to, setTo, j.filterTo)}
@@ -53,6 +69,12 @@ export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
           </select>
         </label>
       </div>
+      {!!areas?.items.length && (
+        <label className="choice">
+          <input type="checkbox" name="mineOnly" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} />
+          {t.areas.only}
+        </label>
+      )}
       {error ? (
         <p className="error" role="alert">
           {errorMessage(t, error)}
@@ -79,7 +101,7 @@ export function JobsFeed({ locale, t }: { locale: Locale; t: Dictionary }) {
               <p className="muted">
                 {q.serviceType && `${t.services.names[q.serviceType]} · `}
                 {q.moving && '~'}{q.totalWeightKg} {t.requests.kg} · {cargoLine(t, q)}
-                {q.distanceKm != null && ` · ~${q.distanceKm} ${t.requests.km}`}
+                {!!q.distanceKm && ` · ~${q.distanceKm} ${t.requests.km}`}
                 {q.mediaCount > 0 && ` · ${q.mediaCount} ${j.photos}`}
                 {q.items.some((i) => i.requiresRefrigeration) && ' · ❄'}
               </p>

@@ -50,6 +50,7 @@ model User {
   /// SHA-256 of unused recovery codes.
   mfaRecoveryHashes String[]              @map("mfa_recovery_hashes")
   availabilities    VehicleAvailability[] @relation("AvailabilityCarrier")
+  workAreas         WorkArea[]
   pushSubscriptions PushSubscription[]
   createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -253,6 +254,7 @@ model Company {
   verifiedById    String?               @map("verified_by_id") @db.Uuid
   createdById     String                @map("created_by_id") @db.Uuid
   availabilities  VehicleAvailability[]
+  workAreas       WorkArea[]
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -424,6 +426,7 @@ model City {
   tripStops                TripStop[]
   availabilities           VehicleAvailability[] @relation("AvailabilityCity")
   availabilityDestinations VehicleAvailability[] @relation("AvailabilityDestination")
+  workAreas                WorkArea[]
 
   @@index([zone])
   @@map("cities")
@@ -457,6 +460,8 @@ enum CargoCategory {
   TEXTILES
   MACHINERY
   OTHER
+  DOCUMENTS
+  SHOPPING
 }
 
 enum QuantityUnit {
@@ -809,6 +814,30 @@ model TripStop {
   @@unique([tripId, cityId])
   @@index([cityId])
   @@map("trip_stops")
+}
+
+/// Where a carrier works without announcing a trip or a free vehicle. One carrier or one company (CHECK).
+model WorkArea {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  carrierUserId String?  @map("carrier_user_id") @db.Uuid
+  companyId     String?  @map("company_id") @db.Uuid
+  cityId        Int      @map("city_id")
+  radiusKm      Int      @map("radius_km") @db.SmallInt
+  /// Also loads that leave for another city.
+  intercity     Boolean  @default(false)
+  /// Off = kept, but no alerts.
+  alerts        Boolean  @default(true)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  carrier User?    @relation(fields: [carrierUserId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  city    City     @relation(fields: [cityId], references: [id], onDelete: Restrict)
+
+  @@unique([carrierUserId, cityId])
+  @@unique([companyId, cityId])
+  @@index([cityId])
+  @@map("work_areas")
 }
 
 /// Which service is open in which zone (by pickup). A missing row means closed.

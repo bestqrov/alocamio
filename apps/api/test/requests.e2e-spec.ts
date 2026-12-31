@@ -115,7 +115,7 @@ describe('Phase 3 — cargo & requests (integration)', () => {
     it('tells local transport, motorcycle delivery and intercity apart, whatever the cargo', async () => {
       const { c } = await customer();
       const serviceOf = async (extra: object) => (await c.post('/api/v1/requests', completeDraft(extra)).expect(201)).body.serviceType;
-      const inezgane = { pickupCityId: agadir, dropoffCityId: await id('inezgane') };
+      const inezgane = { pickupCityId: agadir, dropoffCityId: await id('inezgane'), pickupLat: null, pickupLng: null };
       expect(await serviceOf({})).toBe('INTERCITY');
       expect(await serviceOf(inezgane)).toBe('LOCAL_TRANSPORT');
       expect(await serviceOf({ ...inezgane, dropoffCityId: await id('ait-melloul'), preferredVehicleCategory: 'MOTORCYCLE' })).toBe('MOTO_DELIVERY');
@@ -139,7 +139,7 @@ describe('Phase 3 — cargo & requests (integration)', () => {
       await admin.c.put('/api/v1/admin/services', { ...change, zone: 'nowhere' }).expect(400);
       const zones = (await admin.c.put('/api/v1/admin/services', change).expect(200)).body as { zone: string; cities: { slug: string }[]; services: string[] }[];
       expect(zones.find((z) => z.zone === 'oujda')!.services).toContain('MOTO_DELIVERY');
-      expect(zones.find((z) => z.zone === 'agadir')!.cities.map((x) => x.slug).sort()).toEqual(['agadir', 'ait-melloul', 'dcheira', 'inezgane']);
+      expect(zones.find((z) => z.zone === 'agadir')!.cities.map((x) => x.slug).sort()).toEqual(['agadir', 'ait-melloul', 'aourir', 'dcheira', 'drarga', 'inezgane', 'temsia']);
       const listed = (await c.get('/api/v1/cities').expect(200)).body.find((x: { slug: string }) => x.slug === 'oujda');
       expect(listed.services).toContain('MOTO_DELIVERY');
       await publish().expect(200);

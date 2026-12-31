@@ -18,6 +18,8 @@ Where the project stands, production setup and next steps: [docs/PROJECT_STATUS.
   - Drafts are kept on the device first, so nothing is lost offline. They are sent to the server when the connection comes back.
   - The form first asks what is being moved, then shows only the fields that matter for it.
   - A house or office move states its kind, size (by number of rooms), floors and lifts, helpers, packing and dismantling. The volume suggested from the size, and the weight worked out from it (`MOVING_SIZE_M3`, `MOVING_KG_PER_M3`), are indicative values to review with real movers. Moves reach only vehicles whose owner turned on the moving service; it is off by default, also for vehicles that existed before.
+  - Each place can be set on a map, opened only on request. The pin decides the city: outside the chosen city's zone, the nearest listed city replaces it. Carriers see the distance, never the pin, until there is a booking; then both sides can open it in their maps app.
+  - Map images come from OpenStreetMap's own server by default: light use only, no guarantee. Set `MAP_TILES_URL` and `MAP_ATTRIBUTION` on the web server to change supplier, without a new build.
   - Up to 8 photos and one 30-second video per request. Photos are re-encoded to WebP, which removes EXIF and GPS. Videos have their metadata boxes erased.
   - Publishing needs an explicit confirmation and a complete request. Restricted or dangerous goods cannot be published.
   - Every status change goes through one state service and is recorded with its actor, its old and new status and its reason. The straight-line distance is computed with PostGIS.
@@ -38,6 +40,7 @@ Where the project stands, production setup and next steps: [docs/PROJECT_STATUS.
   - A vehicle is only proposed for cargo it suits: weight, size, body type (no furniture in a tipper or a tanker), cold, and loading hours. Customers give the size of a piece when the load needs more than a motorcycle or is typically large; never for bags, loose goods or a house move. New vehicles state their cargo space, and trucks their body. Older vehicles keep working, but miss measured loads until they are completed, which does not send them back to review.
   - Owners are reminded in the app (and by push, if enabled) 30 days before a vehicle, carrier or company document ends, then once when it has ended. Nothing is suspended: what the law requires is still to be confirmed by a lawyer.
   - When a request is published, carriers whose trip or free vehicle suits it are notified once: in the app, and on their phone if they turned that on (Web Push, needs `VAPID_*` keys).
+  - Carriers who announce nothing (motorcycles, city vans) choose work areas: a city, a distance from a fixed list, and whether they also want intercity loads. New requests starting there that suit one of their verified vehicles are notified, at most `MAX_AREA_ALERTS_PER_DAY` a day per person. Alerts can be paused; the requests stay in the list.
   - Every match is shown with its reasons. Off-route distances are rounded to 5 km, so a match never pinpoints an address. Carriers see the matching requests per trip, and customers see the verified carriers passing by.
   - Phase 7 will add an admin screen for pricing rules. Until then, rules are managed through `/api/v1/admin/pricing-rules`.
 - **Phase 6 (Voice & WhatsApp)** is done:

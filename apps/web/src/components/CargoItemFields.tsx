@@ -9,7 +9,7 @@ export const isCold = (c: string) => (COLD_CARGO_CATEGORIES as readonly string[]
 const numOrNull = (v: string): number | null => (v.trim() === '' ? null : Number(v));
 
 /** Where the question is worth asking at once. Elsewhere it waits under "more details". */
-const ASK_COLD: readonly CargoCategory[] = ['FOOD_DRY', 'FRESH_PRODUCE', 'FROZEN', 'FISH_SEAFOOD', 'AGRICULTURAL'];
+const ASK_COLD: readonly CargoCategory[] = ['FOOD_DRY', 'FRESH_PRODUCE', 'FROZEN', 'FISH_SEAFOOD', 'AGRICULTURAL', 'SHOPPING'];
 const ASK_FRAGILE: readonly CargoCategory[] = ['FURNITURE', 'APPLIANCES', 'PARCELS', 'MACHINERY'];
 
 /** Frozen goods and fish travel cold: tick it, and untick it when leaving them. The customer can still change it. */
@@ -63,7 +63,8 @@ export function CargoItemFields({ t, item: it, title, categories, asksSize, onCh
             value={it.category}
             onChange={(e) => {
               const category = e.target.value as Item['category'];
-              onChange({ category, ...coldFor(category, it.category) });
+              // Nobody weighs an envelope: it counts as 1 kg unless told otherwise.
+              onChange({ category, ...coldFor(category, it.category), ...(category === 'DOCUMENTS' ? { quantityUnit: 'PIECE', weightKg: it.weightKg || 1 } : {}) });
             }}
           >
             {choices.map((c) => (

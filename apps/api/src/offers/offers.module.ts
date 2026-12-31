@@ -4,6 +4,8 @@ import { AvailabilitiesController, OffersController, TripsController } from './o
 import { PartiesService } from './parties.service';
 import { TripsService } from './trips.service';
 import { AvailabilitiesService } from './availabilities.service';
+import { WorkAreasController } from './work-areas.controller';
+import { WorkAreasService } from './work-areas.service';
 import { OffersService } from './offers.service';
 import { BookingsService } from './bookings.service';
 import { DeliveryService } from './delivery.service';
@@ -11,8 +13,8 @@ import { AdminDeliveryController, BookingActionsController, DisputesController }
 
 @Module({
   imports: [RequestsModule],
-  controllers: [TripsController, AvailabilitiesController, OffersController, BookingActionsController, DisputesController, AdminDeliveryController],
-  providers: [PartiesService, TripsService, AvailabilitiesService, OffersService, BookingsService, DeliveryService],
-  exports: [PartiesService, TripsService, AvailabilitiesService, OffersService],
+  controllers: [TripsController, AvailabilitiesController, WorkAreasController, OffersController, BookingActionsController, DisputesController, AdminDeliveryController],
+  providers: [PartiesService, TripsService, AvailabilitiesService, WorkAreasService, OffersService, BookingsService, DeliveryService],
+  exports: [PartiesService, TripsService, AvailabilitiesService, WorkAreasService, OffersService],
 })
 export class OffersModule {}

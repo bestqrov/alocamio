@@ -82,6 +82,8 @@ export const CARGO_CATEGORIES = [
   'TEXTILES',
   'MACHINERY',
   'OTHER',
+  'DOCUMENTS',
+  'SHOPPING',
 ] as const;
 export type CargoCategory = (typeof CARGO_CATEGORIES)[number];
 
@@ -165,19 +167,20 @@ export const MIN_FLOOR = -3;
 export const MAX_FLOOR = 60;
 
 /** What the customer wants to move, asked first: the form then shows only what matters for it. */
-export const CARGO_PURPOSES = ['MOVING', 'FURNITURE', 'PARCEL', 'BUILDING', 'FARM', 'COLD', 'GOODS'] as const;
+export const CARGO_PURPOSES = ['MOVING', 'FURNITURE', 'PARCEL', 'SHOPPING', 'BUILDING', 'FARM', 'COLD', 'GOODS'] as const;
 export type CargoPurpose = (typeof CARGO_PURPOSES)[number];
 /** Every cargo category belongs to exactly one purpose; the first one is the default. */
 export const PURPOSE_CATEGORIES: Record<CargoPurpose, readonly CargoCategory[]> = {
   MOVING: ['MOVING'],
   FURNITURE: ['FURNITURE', 'APPLIANCES'],
-  PARCEL: ['PARCELS'],
+  PARCEL: ['PARCELS', 'DOCUMENTS'],
+  SHOPPING: ['SHOPPING'],
   BUILDING: ['CONSTRUCTION_MATERIALS'],
   FARM: ['FRESH_PRODUCE', 'AGRICULTURAL'],
   COLD: ['FISH_SEAFOOD', 'FROZEN'],
   GOODS: ['OTHER', 'FOOD_DRY', 'TEXTILES', 'MACHINERY'],
 };
-export const PURPOSE_UNIT: Record<CargoPurpose, QuantityUnit> = { MOVING: 'OTHER', FURNITURE: 'PIECE', PARCEL: 'BOX', BUILDING: 'BAG', FARM: 'CRATE', COLD: 'CRATE', GOODS: 'PALLET' };
+export const PURPOSE_UNIT: Record<CargoPurpose, QuantityUnit> = { MOVING: 'OTHER', FURNITURE: 'PIECE', PARCEL: 'BOX', SHOPPING: 'BAG', BUILDING: 'BAG', FARM: 'CRATE', COLD: 'CRATE', GOODS: 'PALLET' };
 
 /** Above this total weight a load no longer goes by motorcycle, so its size is needed to choose the vehicle. */
 export const LIGHT_LOAD_MAX_KG = VEHICLE_CATEGORY_TYPICAL_MAX_KG.MOTORCYCLE;
@@ -213,6 +216,17 @@ export const MAX_TRIP_STOPS = 12;
 export const DEFAULT_DETOUR_KM = 30;
 export const MAX_DETOUR_KM = 100;
 export const DETOUR_CHOICES_KM = [10, 20, 30, 50, 100] as const;
+
+/**
+ * Where a carrier works without announcing anything: a city and the distance around it. The distances are a fixed list,
+ * so nobody can narrow them down to find an address.
+ */
+export const WORK_AREA_RADII_KM = [5, 10, 20, 30, 50] as const;
+export const DEFAULT_WORK_AREA_KM = 20;
+export const MAX_WORK_AREA_KM = WORK_AREA_RADII_KM[WORK_AREA_RADII_KM.length - 1]!;
+export const MAX_WORK_AREAS = 10;
+/** Beyond this, new requests are still listed but no longer announced one by one. */
+export const MAX_AREA_ALERTS_PER_DAY = 20;
 
 /** DEPARTED = on the road, no longer offered to customers. */
 export const TRIP_STATUSES = ['OPEN', 'DEPARTED', 'CANCELLED', 'COMPLETED'] as const;
@@ -293,6 +307,7 @@ export const NOTIFICATION_TYPES = [
   'dispute.resolved',
   'review.received',
   'cargo.match',
+  'cargo.nearby',
   'document.expiring',
   'document.expired',
 ] as const;

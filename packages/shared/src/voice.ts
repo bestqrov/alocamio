@@ -131,6 +131,8 @@ const CARGO_ALIASES: [string, string[]][] = [
   ['FISH_SEAFOOD', ['poisson', 'poissons', 'sardine', 'sardines', 'crevettes', 'poulpe', '7out', 'l7out', 'hout', 'حوت', 'سمك', 'سردين', 'قمرون', 'كروفيت', ...SEAFOOD_PHRASES]],
   ['AGRICULTURAL', ['fourrage', 'paille', 'ble', 'orge', 'engrais', 'علف', 'تبن', 'قمح', 'شعير', 'زرع', 'سماد', 'غبار']],
   ['PARCELS', ['carton', 'cartons', 'colis', 'paquet', 'paquets', 'كرطونة', 'كرطونه', 'كراطن', 'كراطين', 'طرود', 'طرد', 'باكية', 'باكيات']],
+  ['DOCUMENTS', ['document', 'documents', 'papiers', 'dossier', 'enveloppe', 'وثيقة', 'وثيقه', 'وثائق', 'وراق', 'اوراق', 'ملف', 'ظرف']],
+  ['SHOPPING', ['courses', 'epicerie', 'takdya', 'تقضية', 'تقضيه', 'مشتريات', 'ماكلة', 'ماكله', 'وجبة', 'وجبه']],
   ['TEXTILES', ['tissu', 'tissus', 'textile', 'vetements', 'ثوب', 'تواب', 'ملابس', 'حوايج']],
   ['MACHINERY', ['machine', 'machines', 'moteur', 'groupe electrogene', 'ماكينة', 'ماكينه', 'ماكينات', 'موطور', 'آلة', 'الة']],
 ];

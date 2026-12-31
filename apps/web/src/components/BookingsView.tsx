@@ -37,6 +37,16 @@ export function BookingsList({ locale, t }: { locale: Locale; t: Dictionary }) {
   );
 }
 
+/** Opens the exact place in the phone's own maps app. */
+function MapLink({ t, label, lat, lng }: { t: Dictionary; label: string; lat: number | null; lng: number | null }) {
+  if (lat == null || lng == null) return null;
+  return (
+    <a className="button small" target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}>
+      🗺️ {label}: {t.map.open}
+    </a>
+  );
+}
+
 /** After booking, both parties see each other's contact and the exact addresses. */
 export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary; id: string }) {
   const b = t.bookings;
@@ -60,6 +70,10 @@ export function BookingDetail({ locale, t, id }: { locale: Locale; t: Dictionary
           {r.pickupTimeFrom && ` · ${r.pickupTimeFrom}–${r.pickupTimeTo ?? ''}`}
         </p>
         <p>📍 {[r.pickupAddress, r.dropoffAddress].filter(Boolean).join(' → ') || '—'}</p>
+        <div className="row-actions">
+          <MapLink t={t} label={t.requests.pickup} lat={r.pickupLat} lng={r.pickupLng} />
+          <MapLink t={t} label={t.requests.dropoff} lat={r.dropoffLat} lng={r.dropoffLng} />
+        </div>
         {r.notes && <p className="muted">{r.notes}</p>}
       </section>
       <section className="card">

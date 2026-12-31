@@ -7,6 +7,7 @@ import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api } from '@/lib/api';
 import type { Availability, CityOption, Page, Trip, Vehicle } from '@/lib/types';
+import { useCities } from '@/lib/use-cities';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { cityLabel } from './RequestsList';
@@ -22,7 +23,7 @@ export function TripsView({ locale, t, startReturn = false, startFree = false }:
   const { data: trips, reload } = useLoad<Page<Trip>>('/trips/mine?pageSize=100', locale);
   const { data: free, reload: reloadFree } = useLoad<Page<Availability>>('/availabilities/mine?pageSize=100', locale);
   const { data: vehicles } = useLoad<Page<Vehicle>>('/vehicles?pageSize=100', locale);
-  const { data: cities } = useLoad<CityOption[]>('/cities', locale);
+  const cities = useCities(locale);
   const [announcing, setAnnouncing] = useState(startFree);
   const [newest, setNewest] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);

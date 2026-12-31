@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CargoItemInput, MovingInput, RequestDraftInput } from '@alocamio/shared';
@@ -15,12 +16,13 @@ import {
   VEHICLE_CATEGORIES,
   type CargoPurpose,
 } from '@alocamio/shared/constants';
-import { moroccoToday, movingWeightKg, needsDimensions, publishProblems, purposeOf, serviceTypeOf, suggestVehicle } from '@alocamio/shared/rules';
+import { cityOfPlace, geoKm, moroccoToday, movingWeightKg, needsDimensions, publishProblems, purposeOf, serviceTypeOf, suggestVehicle } from '@alocamio/shared/rules';
 import type { Locale } from '@/i18n/config';
 import type { Dictionary } from '@/i18n/dictionaries';
 import { api, ApiError } from '@/lib/api';
 import { clearDraft, readDraft, syncDraft, writeDraft, type LocalDraft } from '@/lib/request-draft';
-import type { City, CityOption, Estimate, OwnerRequest, RequestMedia } from '@/lib/types';
+import type { City, Estimate, OwnerRequest, RequestMedia } from '@/lib/types';
+import { useCities } from '@/lib/use-cities';
 import { useLoad } from '@/lib/use-load';
 import { errorMessage } from './errors';
 import { MediaGallery } from './MediaGallery';
@@ -29,13 +31,16 @@ import { CargoItemFields, coldFor, isCold } from './CargoItemFields';
 import { MovingForm } from './MovingForm';
 
 type Item = CargoItemInput;
+type Side = 'pickup' | 'dropoff';
+/** Loaded only when someone opens it. */
+const MapPicker = dynamic(() => import('./MapPicker'), { ssr: false });
 
 const blankItem = (purpose: CargoPurpose = 'GOODS'): Item => {
   const category = PURPOSE_CATEGORIES[purpose][0]!;
   return { category, description: '', quantity: 1, quantityUnit: PURPOSE_UNIT[purpose], weightKg: 0, weightIsEstimate: true, dimensionsAreEstimate: true, requiresRefrigeration: isCold(category) };
 };
 const NEW_MOVING: MovingInput = { kind: 'FULL', size: null, volumeM3: null, pickupFloor: null, dropoffFloor: null, helpers: 0 };
-const ICONS: Record<CargoPurpose, string> = { MOVING: '🏠', FURNITURE: '🛋️', PARCEL: '📦', BUILDING: '🧱', FARM: '🥕', COLD: '❄️', GOODS: '🚚' };
+const ICONS: Record<CargoPurpose, string> = { MOVING: '🏠', FURNITURE: '🛋️', PARCEL: '📦', SHOPPING: '🛍️', BUILDING: '🧱', FARM: '🥕', COLD: '❄️', GOODS: '🚚' };
 
 const numOrNull = (v: string): number | null => (v.trim() === '' ? null : Number(v));
 
@@ -77,13 +82,14 @@ const sendable = (d: RequestDraftInput, t: Dictionary): RequestDraftInput => ({
 export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary; id?: string }) {
   const router = useRouter();
   const r = t.requests;
-  const { data: cities } = useLoad<CityOption[]>('/cities', locale);
+  const cities = useCities(locale);
   const [local, setLocal] = useState<LocalDraft | null>(null);
   const [media, setMedia] = useState<RequestMedia[]>([]);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [mapFor, setMapFor] = useState<Side | null>(null);
   const syncing = useRef(false);
 
   const transport = useMemo(
@@ -227,17 +233,39 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
     setLocal((cur) => (cur ? writeDraft(storage(), { ...cur, purpose: next }) : cur));
   }
 
-  function locate(which: 'pickup' | 'dropoff') {
+  const placeOf = (which: Side) => {
+    const [lat, lng] = which === 'pickup' ? [draft.pickupLat, draft.pickupLng] : [draft.dropoffLat, draft.dropoffLng];
+    return lat != null && lng != null ? { lat, lng } : null;
+  };
+
+  /** An exact place decides its city: a pin near another city would otherwise give a wrong service and price. */
+  function pin(which: Side, at: { lat: number; lng: number }) {
+    const chosen = cityOf(which === 'pickup' ? draft!.pickupCityId : draft!.dropoffCityId);
+    const city = cities ? cityOfPlace(cities, chosen, at) : chosen;
+    if (cities && !city) return setMessage({ kind: 'error', text: t.map.outside });
+    update(which === 'pickup' ? { pickupLat: at.lat, pickupLng: at.lng, pickupCityId: city?.id } : { dropoffLat: at.lat, dropoffLng: at.lng, dropoffCityId: city?.id });
+    setMessage(city && chosen && city.id !== chosen.id ? { kind: 'info', text: t.map.cityChanged.replace('{city}', cityName(city)) } : null);
+  }
+
+  /** Another city chosen by hand: a place that is not there is forgotten. */
+  function setCity(which: Side, cityId: number | null) {
+    const at = placeOf(which);
+    const next = cityOf(cityId);
+    const keep = !at || (!!next && !!cities && cityOfPlace(cities, next, at)?.id === next.id);
+    update(which === 'pickup' ? { pickupCityId: cityId, ...(keep ? {} : { pickupLat: null, pickupLng: null }) } : { dropoffCityId: cityId, ...(keep ? {} : { dropoffLat: null, dropoffLng: null }) });
+  }
+
+  function locate(which: Side) {
     if (!navigator.geolocation) return setMessage({ kind: 'error', text: r.locationDenied });
     // Asked only when the user taps the button; read once, never tracked.
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const lat = Math.round(pos.coords.latitude * 1e5) / 1e5;
         const lng = Math.round(pos.coords.longitude * 1e5) / 1e5;
-        update(which === 'pickup' ? { pickupLat: lat, pickupLng: lng } : { dropoffLat: lat, dropoffLng: lng });
+        pin(which, { lat, lng });
       },
       () => setMessage({ kind: 'error', text: r.locationDenied }),
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
     );
   }
 
@@ -261,16 +289,16 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
     router.push(`/${locale}/requests`);
   }
 
-  const place = (which: 'pickup' | 'dropoff') => {
+  const place = (which: Side) => {
     const cityKey = which === 'pickup' ? 'pickupCityId' : 'dropoffCityId';
     const addrKey = which === 'pickup' ? 'pickupAddress' : 'dropoffAddress';
-    const lat = which === 'pickup' ? draft.pickupLat : draft.dropoffLat;
+    const known = !!placeOf(which);
     return (
       <fieldset className="card form">
         <legend className="big">{which === 'pickup' ? r.pickup : r.dropoff}</legend>
         <label>
           {r.city}
-          <select value={draft[cityKey] ?? ''} onChange={(e) => update({ [cityKey]: numOrNull(e.target.value) })} required>
+          <select value={draft[cityKey] ?? ''} onChange={(e) => setCity(which, numOrNull(e.target.value))} required>
             <option value="">{r.chooseCity}</option>
             {cities?.map((c) => (
               <option key={c.id} value={c.id}>
@@ -284,13 +312,21 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
           <input value={draft[addrKey] ?? ''} maxLength={200} onChange={(e) => update({ [addrKey]: e.target.value })} />
         </label>
         <div className="row-actions">
-          {lat == null ? (
-            <button type="button" className="button small" onClick={() => locate(which)}>
-              📍 {r.useLocation}
-            </button>
+          {!known ? (
+            <>
+              <button type="button" className="button small" disabled={!draft[cityKey]} onClick={() => setMapFor(which)}>
+                🗺️ {t.map.choose}
+              </button>
+              <button type="button" className="button small" onClick={() => locate(which)}>
+                📍 {r.useLocation}
+              </button>
+            </>
           ) : (
             <>
-              <span className="badge verified">{r.locationSet}</span>
+              <span className="badge verified">✓ {r.locationSet}</span>
+              <button type="button" className="button small" onClick={() => setMapFor(which)}>
+                🗺️ {t.map.change}
+              </button>
               <button type="button" className="button small" onClick={() => update(which === 'pickup' ? { pickupLat: null, pickupLng: null } : { dropoffLat: null, dropoffLng: null })}>
                 {r.locationRemove}
               </button>
@@ -323,8 +359,10 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
       </div>
     );
 
+  const [from, to] = [placeOf('pickup'), placeOf('dropoff')];
+  const mapCenter = mapFor && (placeOf(mapFor) ?? cityOf(mapFor === 'pickup' ? draft.pickupCityId : draft.dropoffCityId));
   // Nobody needs help to load a small parcel.
-  const asksLoading = !isMoving && (purpose !== 'PARCEL' || totalWeight > LIGHT_LOAD_MAX_KG || !!draft.needsLoading || !!draft.needsUnloading);
+  const asksLoading = !isMoving && ((purpose !== 'PARCEL' && purpose !== 'SHOPPING') || totalWeight > LIGHT_LOAD_MAX_KG || !!draft.needsLoading || !!draft.needsUnloading);
 
   return (
     <div className="stack">
@@ -366,6 +404,22 @@ export function RequestWizard({ locale, t, id }: { locale: Locale; t: Dictionary
         <>
           {place('pickup')}
           {place('dropoff')}
+          {service && service !== 'INTERCITY' && (
+            <p className="muted">{from && to ? t.map.straight.replace('{n}', String(Math.max(1, Math.round(geoKm(from, to))))) : t.map.localHint}</p>
+          )}
+          {mapFor && mapCenter && (
+            <MapPicker
+              t={t}
+              title={t.map[mapFor]}
+              center={mapCenter}
+              exact={!!placeOf(mapFor)}
+              onPick={(at) => {
+                pin(mapFor, at);
+                setMapFor(null);
+              }}
+              onClose={() => setMapFor(null)}
+            />
+          )}
           {service === 'LOCAL_TRANSPORT' && pickupCity?.services.includes('MOTO_DELIVERY') && <p className="muted">{t.services.motoHint}</p>}
           <fieldset className="card form">
             <label>

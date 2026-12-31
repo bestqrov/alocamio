@@ -1,7 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import {
+  MAX_CITY_POSITION_KM,
   OPEN_REQUEST_STATUSES,
   cargoFit,
+  geoKm,
+  inWorkArea,
   moroccoToday,
   publishProblems,
   redactContacts,
@@ -9,6 +12,7 @@ import {
   type CargoItem as CargoItemInput,
   type Pagination,
   type RequestDraft,
+  type GeoPoint,
   type ServiceType,
 } from '@alocamio/shared';
 import type { CargoItem, City, MediaAsset, MovingDetails, Prisma, RequestStatus, TransportRequest, Vehicle } from '../generated/prisma/client';
@@ -39,6 +43,8 @@ const FEED_SCAN_LIMIT = 500;
 const toDate = (s: string | null | undefined): Date | null => (s ? new Date(`${s}T00:00:00.000Z`) : null);
 const fromDate = (d: Date | null): string | null => (d ? d.toISOString().slice(0, 10) : null);
 const addDays = (s: string, n: number): string => new Date(Date.parse(`${s}T00:00:00.000Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** The exact place when given, else the city centre. */
+export const pickupPoint = (r: FullRequest): GeoPoint | null => (r.pickupLat != null && r.pickupLng != null ? { lat: r.pickupLat, lng: r.pickupLng } : r.pickupCity);
 const city = (c: City | null) => (c ? { id: c.id, slug: c.slug, nameAr: c.nameAr, nameFr: c.nameFr } : null);
 
 function itemRows(items: CargoItemInput[]): Prisma.CargoItemCreateManyRequestInput[] {
@@ -179,7 +185,10 @@ export class RequestsService {
       if (!c) throw new BadRequestException('unknown_city');
       return c;
     };
-    return serviceTypeOf(at(d.pickupCityId), at(d.dropoffCityId), d.preferredVehicleCategory);
+    const [from, to] = [at(d.pickupCityId), at(d.dropoffCityId)];
+    const far = (c: City | null, lat?: number | null, lng?: number | null) => c && lat != null && lng != null && geoKm(c, { lat, lng }) > MAX_CITY_POSITION_KM;
+    if (far(from, d.pickupLat, d.pickupLng) || far(to, d.dropoffLat, d.dropoffLng)) throw new BadRequestException('position_far_from_city');
+    return serviceTypeOf(from, to, d.preferredVehicleCategory);
   }
 
   // ---------------------------------------------------------------------------
@@ -353,7 +362,7 @@ export class RequestsService {
 
   /** Straight-line distance (PostGIS geography), from exact pins when given, else city centres. */
   async distanceKm(tx: Prisma.TransactionClient | PrismaService, r: FullRequest): Promise<number | null> {
-    const from = r.pickupLat != null && r.pickupLng != null ? { lat: r.pickupLat, lng: r.pickupLng } : r.pickupCity;
+    const from = pickupPoint(r);
     const to = r.dropoffLat != null && r.dropoffLng != null ? { lat: r.dropoffLat, lng: r.dropoffLng } : r.dropoffCity;
     if (!from || !to) return null;
     const rows = await tx.$queryRaw<{ km: number }[]>`
@@ -442,13 +451,22 @@ export class RequestsService {
       const profile = await this.prisma.carrierProfile.findUnique({ where: { userId: user.id }, select: { status: true } });
       if (profile?.status === 'VERIFIED') or.push({ ownerUserId: user.id });
     }
-    const companies = await this.prisma.companyMember.findMany({
-      where: { userId: user.id, status: 'ACTIVE', role: { in: [...MANAGER_ROLES] }, company: { status: 'VERIFIED' } },
-      select: { companyId: true },
-    });
+    const companies = await this.managedVerifiedCompanies(user.id);
     if (companies.length) or.push({ companyId: { in: companies.map((c) => c.companyId) } });
     if (!or.length) return [];
     return this.prisma.vehicle.findMany({ where: { status: 'VERIFIED', OR: or }, orderBy: { createdAt: 'asc' } });
+  }
+
+  private managedVerifiedCompanies(userId: string) {
+    return this.prisma.companyMember.findMany({
+      where: { userId, status: 'ACTIVE', role: { in: [...MANAGER_ROLES] }, company: { status: 'VERIFIED' } },
+      select: { companyId: true },
+    });
+  }
+
+  private async workAreas(user: AuthUser) {
+    const companies = await this.managedVerifiedCompanies(user.id);
+    return this.prisma.workArea.findMany({ where: { OR: [{ carrierUserId: user.id }, { companyId: { in: companies.map((c) => c.companyId) } }] }, include: { city: true } });
   }
 
   private fits(vehicles: Vehicle[], r: FullRequest) {
@@ -464,9 +482,10 @@ export class RequestsService {
   }
 
   /** Open requests that at least one of the carrier's vehicles can carry, soonest first. */
-  async available(user: AuthUser, q: Pagination & { pickupCityId?: number; dropoffCityId?: number; serviceType?: ServiceType }) {
+  async available(user: AuthUser, q: Pagination & { pickupCityId?: number; dropoffCityId?: number; serviceType?: ServiceType; myAreas?: 'true' | 'false' }) {
     const vehicles = await this.eligibleVehicles(user);
     if (!vehicles.length) return { items: [], page: q.page, pageSize: q.pageSize, total: 0, eligible: false };
+    const areas = q.myAreas === 'true' ? await this.workAreas(user) : null;
     const today = moroccoToday();
     const maxPayload = Math.max(...vehicles.map((v) => v.maxWeightKg));
     const rows = await this.prisma.transportRequest.findMany({
@@ -484,7 +503,7 @@ export class RequestsService {
       take: FEED_SCAN_LIMIT,
     });
     const matches = rows
-      .filter((r) => this.isOpenAndCurrent(r, today))
+      .filter((r) => this.isOpenAndCurrent(r, today) && (!areas || areas.some((a) => inWorkArea(a, { pickup: pickupPoint(r)!, serviceType: r.serviceType }))))
       .map((r) => ({ r, fits: this.fits(vehicles, r) }))
       .filter((x) => x.fits.length > 0);
     const page = matches.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
